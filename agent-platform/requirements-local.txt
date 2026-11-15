@@ -1,0 +1,35 @@
+# The local task flow's runtime, pinned as agent-platform's requirements.txt (Python 3.14).
+PyYAML==6.0.3
+# Stage 3: LangGraph, resolved on 2026-10-12 for Python 3.14 with `pip install --only-binary=:all:`.
+# langgraph-checkpoint >= 4.1.1 and langgraph-checkpoint-sqlite >= 3.0.1 because of security advisories
+# (docs/stage3-plan.md §3).
+langgraph==1.2.14
+langgraph-checkpoint==4.2.0
+langgraph-checkpoint-sqlite==3.1.1
+# what those three pulled in, pinned as resolved
+aiosqlite==0.22.1
+certifi==2026.7.22
+charset-normalizer==3.5.2
+distro==1.9.0
+httpcore==1.0.9
+httpx==0.28.1
+jsonpatch==1.35
+jsonpointer==3.2.1
+langchain-core==1.6.9
+langchain-protocol==0.0.19
+langgraph-prebuilt==1.1.0
+langgraph-sdk==0.4.6
+langsmith==0.14.7
+orjson==3.13.0
+ormsgpack==1.12.2
+requests==2.34.2
+requests-toolbelt==1.0.0
+sqlite-vec==0.1.9
+tenacity==9.2.1
+urllib3==2.8.0
+uuid-utils==0.17.1
+websockets==16.1.1
+xxhash==4.0.1
+zstandard==0.25.0
+# Stage 6's trace export has its own venv and pins (traces/requirements.txt): langsmith imports OpenTelemetry whenever
+# it is installed, so it never goes into this one (docs/stage6-plan.md, Step 0's results).

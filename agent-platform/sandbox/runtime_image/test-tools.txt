@@ -1,0 +1,11 @@
+# Test and lint tools for the runtime image. Pinned to the versions in the target clone's venv that ran
+# baseline-v1's tests and grading (pip freeze, checked 2026-10-06), so a sandboxed run uses the same tools.
+# The project's own dependencies come from its requirements.lock, whose versions match that venv exactly.
+pytest==9.1.1
+pytest-asyncio==1.4.0
+pytest-cov==7.1.0
+coverage==7.16.2
+ruff==0.16.9
+iniconfig==2.3.0
+pluggy==1.6.0
+pygments==2.21.0

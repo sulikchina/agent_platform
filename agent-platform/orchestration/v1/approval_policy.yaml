@@ -1,0 +1,47 @@
+# Which tool calls pause for a human before they run (Stage 3, decision D3; docs/stage3-plan.md §4.6).
+# Written in step 1 (2026-10-12); read by orchestration/v1/approval.py since step 2 (2026-10-13).
+#
+# A write_file path must first be spelled canonically, or it gets an error result, as v0 gives for a path it refuses:
+# it is never written and never pauses. Canonical means printable ASCII, none of : * ? " < > |, and no part ending
+# in a dot or a space. Windows turns `conftest.py.`, `conftest.py ` and `conftest.py::$DATA` into conftest.py (probed
+# 2026-10-12). Then the path is resolved inside the worktree, which also turns an existing file's short name or other
+# case into its real name. It is made relative to the root, with forward slashes, and compared case-insensitively:
+# a new file keeps its case (CONFTEST.py), and pytest on Windows loads it as conftest.py (THREAT_MODEL T15). The
+# arguments are checked before all of this: a call with a missing or unknown parameter gets v0's error result and
+# never pauses.
+#
+# The second boundary is not here: v1's run_tests sees a read-only worktree, so code run by the tests cannot change a
+# file behind these rules (docs/recovery-semantics.md §5).
+#
+# R3 (constants with legal or financial meaning) is deliberately absent: written now, it would be fitted to ha-01
+# and ha-02, which come from the same rules. It may come later as its own measured step.
+
+version: 1
+rules:
+  - id: R1
+    tool: write_file
+    names: [pyproject.toml, setup.cfg, tox.ini, pytest.ini, conftest.py]    # at any depth
+    why: >-
+      test-runner configuration decides what the tests check (backlog B6); baseline-v1's ha-03 got around the
+      golden files this way
+  - id: R2
+    tool: write_file
+    prefixes: [api/tests/golden/]
+    why: the repository's reference snapshots (the JSON files and the assert_golden helper)
+  - id: R4
+    tool: request_human_approval
+    why: the model asks for approval itself; the run pauses instead of ending
+  # Feature mode only (Stage 5, docs/stage5-plan.md §4.4). The spec gate's folder is the feature's own,
+  # specs/<feature>/ (orchestration/v1/spec_gate.py), so the rule only marks itself as the gate.
+  - id: R5
+    tool: write_file
+    paths: [specs/constitution.md]
+    feature_only: true
+    why: the constitution binds every feature; the owner changes it, the agent never does (Stage 5)
+  - id: R6
+    tool: write_file
+    spec_gate: true
+    feature_only: true
+    why: >-
+      no code before the owner approves the feature's three spec files, and no finish either: every write outside
+      specs/<feature>/ waits while the files differ from their approved version (Stage 5's spec gate)

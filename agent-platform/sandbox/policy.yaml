@@ -1,0 +1,67 @@
+# Sandbox policy for code the agent writes or changes (2026-10-06).
+# Enforced by sandbox/executor.py, which refuses (PolicyError) a policy with a missing, unknown or unenforceable
+# rule. Every rule is checked by sandbox/tests/test_executor.py; what Docker itself does with these flags is
+# measured by sandbox/tests/test_docker_isolation.py. Reasons and threats: THREAT_MODEL.md.
+
+version: 1
+backend: docker
+
+image:
+  # Same digest-pinned base as the target repo's own api/Dockerfile. The test image that adds the
+  # repo's locked dependencies is an open design item (THREAT_MODEL.md, "Open items").
+  ref: python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de
+  require_digest: true            # a tag without @sha256 is refused (PolicyError)
+
+workspace:
+  container_path: /workspace      # the task's git worktree; nothing else from the host is mounted
+  mode: rw                        # a caller may mount it read-only (the evaluator does), never the reverse
+  output_path: /output            # optional second mount: an empty folder for results, e.g. a coverage report
+                                  # (THREAT_MODEL T13); an output folder that is not empty is refused
+
+filesystem:
+  read_only_root: true
+  tmpfs:
+    /tmp: 64m
+
+user: "65534:65534"               # nobody; writing the bind-mounted workspace works on Docker Desktop for Windows
+                                  # (measured 2026-10-06), not on a Linux host: THREAT_MODEL, backlog B20
+
+network: none                     # no egress at all; measured with a real download, not a connect()
+
+limits:
+  timeout_s: 600                  # the most a run may take; then the container is killed by name (killing the
+                                  # docker client is not enough). Callers ask for less or equal: v0's run_tests
+                                  # 300 s, the evaluator's pytest 600 s (both as in baseline-v1)
+  cpus: 2
+  memory: 1g                      # memory and swap; the kernel kills an oversized run (exit code 137)
+  pids: 256
+  output_bytes: 65536             # per stream (stdout and stderr each); beyond it `truncated` is set
+  output_keep: tail               # keep the end: test runners print their summary last (as v0's run_tests does)
+
+env:
+  # Only these names may be set, always with an explicit value: `-e NAME` alone would copy the
+  # host's value (measured), so the executor never forwards a variable by name.
+  # COVERAGE_FILE: coverage's data file must leave a read-only workspace (into the output folder).
+  allow: [PYTHONPATH, PYTHONIOENCODING, PYTHONDONTWRITEBYTECODE, HOME, COVERAGE_FILE]
+  defaults:
+    PYTHONIOENCODING: utf-8
+    PYTHONDONTWRITEBYTECODE: "1"
+    HOME: /tmp
+
+secrets:
+  passed_to_sandbox: []           # no secret ever enters the sandbox
+  # Values of these host variables are replaced by [REDACTED] in results and in the action log.
+  redact_env: [ANTHROPIC_API_KEY, OPENAI_API_KEY, E2B_API_KEY, APINEX_API_KEY, GEMINI_API_KEY,
+               GOOGLE_API_KEY, OPENROUTER_API_KEY]
+
+security:
+  cap_drop: [ALL]
+  no_new_privileges: true
+
+cleanup:
+  remove: always                  # after success, failure, timeout and executor errors
+  label: agent-platform.sandbox=1 # lets leftovers be found and removed
+
+action_log:
+  path: ../traces/sandbox-actions.jsonl     # relative to this file
+  fields: [time, task_id, correlation_id, argv, image, exit_code, timed_out, truncated, duration_s]
