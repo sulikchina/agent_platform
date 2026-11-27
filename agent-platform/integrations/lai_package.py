@@ -179,6 +179,20 @@ def contract_problems(api: ModuleType, need: str = DOOR) -> list[str]:
     return problems
 
 
+def takes_effort(api: ModuleType) -> bool:
+    """Whether this package takes an effort level (0.4.6, CONTRACT["effort"]): ask() and turn() with `effort`, and
+    efforts() for a model's levels. An older one takes none: it is still used, and no effort is ever asked of it."""
+    contract = getattr(api, "CONTRACT", None)
+    accounts = getattr(api, "LocalAccounts", None)
+    if not isinstance(contract, Mapping) or not isinstance(contract.get("effort"), Mapping) or accounts is None:
+        return False
+    try:
+        return callable(getattr(accounts, "efforts", None)) and all(
+            "effort" in inspect.signature(getattr(accounts, name)).parameters for name in ("ask", "turn"))
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
 def package_version(api: ModuleType) -> str | None:
     """The version of the package `api` belongs to, when it says (a stand-in in the tests may not)."""
     package = sys.modules.get(api.__name__.rpartition(".")[0])

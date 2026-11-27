@@ -34,6 +34,7 @@ Its own entry points, start() and resume(), are v1's with this run class; time t
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -129,19 +130,23 @@ def render_message(message: Mapping[str, Any], names: Mapping[str, str]) -> str:
 
 
 def render_new(system: str, schemas: Sequence[Mapping[str, Any]], messages: Sequence[Mapping[str, Any]],
-               note: str | None = None) -> str:
+               note: str | None = None, handover: str | None = None) -> str:
     """What a new session needs: the agent's rules, the protocol, the tools (with `note`, what run_tests runs when
-    it is not pytest) and the whole conversation so far."""
+    it is not pytest), the task's handover brief when the role changed hands (local_handover) and the whole
+    conversation so far."""
     names = _names_of(messages)
     body = "\n\n".join(render_message(m, names) for m in messages)
     tools = render_tools(schemas) + (f"\n{note}" if note else "")
-    return (f"{system.strip()}\n\n{PROTOCOL}\n\n{tools}\n\n"
+    brief = f"{handover.strip()}\n\n" if handover else ""
+    return (f"{system.strip()}\n\n{PROTOCOL}\n\n{tools}\n\n{brief}"
             f"The conversation so far, oldest first; answer its last message.\n\n{body}\n\n{REMINDER}")
 
 
-def render_delta(messages: Sequence[Mapping[str, Any]]) -> str:
-    """What a session that holds the conversation has not seen: its last message only."""
-    return f"{render_message(messages[-1], _names_of(messages))}\n\n{REMINDER}"
+def render_delta(messages: Sequence[Mapping[str, Any]], handover: str | None = None) -> str:
+    """What a session that holds the conversation has not seen: its last message only (after the handover brief, when
+    another model of the same tool goes on with that session)."""
+    brief = f"{handover.strip()}\n\n" if handover else ""
+    return f"{brief}{render_message(messages[-1], _names_of(messages))}\n\n{REMINDER}"
 
 
 def parse_reply(text: str | None) -> tuple[str, list[dict[str, Any]]]:
@@ -261,6 +266,29 @@ def merge_steps(kept: Sequence[Mapping[str, Any]], journal: Sequence[Mapping[str
 
 
 # --- the provider, for one role ---------------------------------------------------------------------------------------
+def choice_key(provider: str, model: str | None, effort: str | None) -> str:
+    """What a request id's choice part is made of: the provider and model, and the effort when one is set (so a role
+    with none keeps the ids it had before efforts existed)."""
+    return f"{provider}:{model or ''}" + (f":{effort}" if effort else "")
+
+
+def effort_argument(accounts: Any, effort: str | None) -> dict[str, str]:
+    """The `effort` a turn passes to the package: none for the tool's own default; refused (ProviderStop, nothing sent)
+    when the package takes none (local-ai-accounts before 0.4.6), never dropped: a role's level is not replaced by the
+    tool's default without the owner."""
+    if effort is None:
+        return {}
+    try:
+        takes = "effort" in inspect.signature(accounts.turn).parameters
+    except (TypeError, ValueError):
+        takes = False
+    if not takes:
+        raise ProviderStop("refused", f"the role's effort is {effort}, and this local-ai-accounts takes no effort "
+                                      f"level (an older version; 0.4.6 takes one): nothing was sent. Use 0.4.6, or "
+                                      f"choose Default for the role (/models, or set-role/select --effort default)")
+    return {"effort": effort}
+
+
 @dataclass
 class Reply:
     text: str
@@ -291,11 +319,19 @@ class ProviderModel:
     tests_note: str | None = None         # Lite: what run_tests runs here, when it is not pytest
     on_step: Callable[[Mapping[str, Any]], None] | None = None   # told each step's start and end (the chat's progress)
     codex_trial: bool = False             # the role is on Codex's model-only trial: the owner's explicit choice
+    effort: str | None = None             # the role's effort level (local-ai-accounts 0.4.6); None: the tool's own
+    # The task's handover brief (local_handover), after the owner chose this role's model anew: in every new session's
+    # request, and in a resumed session's request until one that carried it is answered (`handover_due`); the id of
+    # that request once it is (`handover_sent`, which the runner keeps in the task's role history).
+    handover: str | None = None
+    handover_due: bool = False
+    handover_sent: str | None = None
 
     def request_id(self, branch: str, turn: int, attempt: str = "") -> str:
-        """The phase, branch and turn (the thread's own state) and the chosen provider and model: a step re-run after
-        a crash gets the same id, so the package returns its kept answer; another phase or model, another id."""
-        choice = hashlib.sha256(f"{self.provider}:{self.model or ''}".encode("utf-8")).hexdigest()[:6]
+        """The phase, branch and turn (the thread's own state) and the chosen provider, model and effort: a step re-run
+        after a crash gets the same id, so the package returns its kept answer; another phase, model or effort, another
+        id (a role with no effort keeps the id it had before efforts existed)."""
+        choice = hashlib.sha256(choice_key(self.provider, self.model, self.effort).encode("utf-8")).hexdigest()[:6]
         found = f"{self.tag}-{self.phase}-{self.role[:1]}-{branch[:9]}-{turn}-{choice}{attempt}"
         if not REQUEST_ID.match(found):
             raise ProviderStop("internal", f"the request id {found!r} is not one the package accepts")
@@ -305,8 +341,10 @@ class ProviderModel:
         if self.requests_left() <= 0:
             raise ProviderStop("budget_requests", "the task's request limit is reached (max_requests); raise it with "
                                                   "`project set-limits` or `task limits`, then continue")
+        given = effort_argument(self.accounts, self.effort)       # before anything is journalled or sent
         started = {"event": "started", "request_id": request_id, "role": role, "provider": self.provider,
-                   "model": self.model, "resume_chars": len(resume_prompt), "new_chars": len(new_prompt)}
+                   "model": self.model, "resume_chars": len(resume_prompt), "new_chars": len(new_prompt),
+                   **({"effort": self.effort} if self.effort else {})}
         write_step(self.journal, started)
         if self.on_step is not None:
             self.on_step(started)
@@ -314,7 +352,7 @@ class ProviderModel:
                                     resume_prompt=resume_prompt, new_prompt=new_prompt, provider=self.provider,
                                     model=self.model, alternatives=list(self.alternatives), request_id=request_id,
                                     timeout=self.timeout, new_session=False,
-                                    **({"codex_trial": True} if self.codex_trial else {}))
+                                    **({"codex_trial": True} if self.codex_trial else {}), **given)
         step = {"request_id": request_id, "role": role, "status": answer.status, "provider": answer.provider,
                 "model": answer.model, "mode": answer.mode, "switch": answer.switch,
                 "resume_chars": len(resume_prompt), "new_chars": len(new_prompt)}
@@ -332,8 +370,11 @@ class ProviderModel:
         """The model's next reply as tool calls: one request; a reply lacking only its object's last '}' completed;
         else one repair request (quoting the reply's end), its reply read the same way."""
         request_id = self.request_id(branch, turn)
-        new_prompt = render_new(system, schemas, messages, self.tests_note)
-        answer = self.ask(request_id, render_delta(messages), new_prompt, self.role)
+        new_prompt = render_new(system, schemas, messages, self.tests_note, self.handover)
+        due = self.handover if self.handover_due and self.handover_sent is None else None
+        answer = self.ask(request_id, render_delta(messages, due), new_prompt, self.role)
+        if self.handover and self.handover_due and self.handover_sent is None:
+            self.handover_sent = request_id               # answered (ask raises otherwise): the brief went with it
         try:
             text, calls = parse_reply(answer.text)
         except UnreadableReply as first:

@@ -1,0 +1,5 @@
+# The Windows scripts are kept byte for byte (CRLF, and a .ps1's UTF-8 byte order mark), on every checkout and
+# in GitHub's Download ZIP: cmd.exe and Windows PowerShell 5.1 read them so.
+*.cmd -text
+*.ps1 -text
+*.whl binary

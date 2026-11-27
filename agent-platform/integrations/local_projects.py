@@ -35,6 +35,11 @@ ROLES = ("coder", "reviewer")
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")            # a profile, as local-ai-accounts names one
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")          # checked again by the package before each call
 PROVIDER = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+# An effort level (local-ai-accounts 0.4.6): a short word as the tool names it (low, medium, high, xhigh, max); the
+# package gives it only when the role's model lists it, checked before every call. "default" on a command line: none,
+# the tool's own default.
+EFFORT = re.compile(r"^[a-z][a-z0-9_-]{0,15}$")
+DEFAULT_EFFORT = "default"
 LIMITS = {"review_rounds": 2, "max_requests": 60, "max_minutes": 120, "coder_turns": 40, "fix_turns": 25}
 LIMIT_RANGES = {"review_rounds": (0, 5), "max_requests": (1, 500), "max_minutes": (1, 24 * 60),
                 "coder_turns": (1, 200), "fix_turns": (1, 200)}
@@ -126,22 +131,30 @@ class Role:
     # The owner's explicit choice of Codex's model-only trial (local-ai-accounts 0.4.4, CONTRACT["model_only_trial"]):
     # off unless `--codex-trial` names it, and kept only while the package states the trial available.
     codex_trial: bool = False
+    # The effort level given to the role's tool on every call (local-ai-accounts 0.4.6, CONTRACT["effort"]); None: the
+    # tool's own default, nothing given. It belongs to the role's profile, provider and model, and goes with them.
+    effort: str | None = None
 
     def as_record(self) -> dict[str, Any]:
         record = {"profile": self.profile, "provider": self.choice.provider, "model": self.choice.model,
                   "alternatives": [asdict(alt) for alt in self.alternatives]}
         if self.codex_trial:
             record["codex_trial"] = True
+        if self.effort:
+            record["effort"] = self.effort
         return record
 
     @classmethod
     def from_record(cls, record: Mapping[str, Any]) -> Role:
+        effort = record.get("effort")
         return cls(str(record["profile"]), Choice(str(record["provider"]), record.get("model")),
                    tuple(Choice(str(a["provider"]), a.get("model")) for a in record.get("alternatives") or []),
-                   codex_trial=record.get("codex_trial") is True)
+                   codex_trial=record.get("codex_trial") is True,
+                   effort=effort if isinstance(effort, str) and EFFORT.match(effort) else None)
 
     def text(self) -> str:
-        return self.choice.text() + (" on Codex's model-only trial (your explicit choice)" if self.codex_trial else "")
+        return (self.choice.text() + (f", effort {self.effort}" if self.effort else "") +
+                (" on Codex's model-only trial (your explicit choice)" if self.codex_trial else ""))
 
 
 def model_only(contract: Mapping[str, Any]) -> tuple[set[str], dict[str, str]]:
@@ -200,6 +213,10 @@ def choice_problems(choice: Choice, rows: Sequence[Mapping[str, Any]], contract:
 def role_problems(role: Role, rows: Sequence[Mapping[str, Any]], contract: Mapping[str, Any]) -> list[str]:
     problems = [] if NAME.match(role.profile) else [f"{role.profile!r} is not a profile name"]
     problems += choice_problems(role.choice, rows, contract, trial=role.codex_trial)
+    if role.effort is not None and not EFFORT.match(role.effort):
+        problems.append(f"{role.effort!r} is not an effort level (low, medium, high, xhigh, max, or {DEFAULT_EFFORT})")
+    elif role.effort is not None and not isinstance(contract.get("effort"), Mapping):
+        problems.append("this local-ai-accounts takes no effort level (an older version: 0.4.6 takes one)")
     if role.codex_trial and role.alternatives:
         problems.append("a role on Codex's model-only trial takes no alternatives: the trial has no fallback")
     seen = {role.choice}
@@ -346,3 +363,21 @@ class Projects:
 
 def role_of(record: Mapping[str, Any], name: str) -> Role:
     return Role.from_record(record["roles"][name])
+
+
+def effort_problem(found: Mapping[str, Any] | None, effort: str) -> str | None:
+    """Why `effort` cannot be given to a model, from the package's own word on its levels (LocalAccounts.efforts:
+    `efforts`, None when not known, and `basis`), or None when it can. No other level is ever put in its place: a max
+    the model does not take is said, never lowered."""
+    if not isinstance(found, Mapping):
+        return f"the model's effort levels could not be read, so effort {effort} is not set"
+    model = found.get("model") or "its default model"
+    levels, basis = found.get("efforts"), found.get("basis") or "the package"
+    if not isinstance(levels, list):
+        return f"the effort levels of {model} are not known here ({basis}), so effort {effort} is not set"
+    if not levels:
+        return f"{model} takes no effort level ({basis}), so effort {effort} is not set"
+    if effort not in levels:
+        return (f"{model} does not take effort {effort} (its levels: {', '.join(map(str, levels))}; {basis}); no "
+                f"other level is set in its place")
+    return None

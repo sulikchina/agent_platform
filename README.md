@@ -1,210 +1,222 @@
-**English** | [Türkçe](README.tr.md) | [Русский](README.ru.md)
+[English](README.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md)
 
-# agent-platform-local 0.2.0rc5: coding with AI, on your own accounts (release candidate)
+# agent-platform-local 0.2.0rc6 (beta)
 
-A release candidate for trying with friends, not a finished product. You choose which AI writes the code and which
-reviews it, with **your own** subscriptions. agent-platform runs the coding with its own tools, approval gate and
-Docker sandbox on a copy of your project, then the tests, the review and a bounded number of fixes, and shows what
-every call used. It never uses a paid route by itself and never writes your project folder: you take the result in
-yourself. This candidate is agent-platform **0.2.0rc5** with local-ai-accounts **0.4.4** (the part that talks to the AI tools; it comes as a wheel in `packages/`, so nothing outside this repository is needed).
+## Quick start
 
-## How it works
+1. Unzip `agent-platform-local-0.2.0rc6.zip` anywhere (Downloads is fine).
+2. In the unzipped folder, double-click **`Install.cmd`** and choose your language. Windows may ask whether to run
+   the file: choose *Run*. It needs **Python 3.14** and the internet once; if Python is missing, it says how to get it.
+3. In any folder: Explorer → right-click → **Open in Terminal**, then type:
 
-- **Providers.** The AI tools' own command-line programs, signed in with your accounts (local-ai-accounts drives
-  them): **Claude Code** (a Claude subscription) and **OpenCode** (its free models need no account; an OpenCode Zen
-  account works too) write and review. **Codex is not used for writing or reviewing** (see "Known limits"). Grok,
-  Qoder, Cursor and Antigravity are not offered.
-- **A question** (plain words in the chat) goes to the writer, which reads your project with its own read-only tools
-  and answers. It changes nothing.
-- **A task** (`task: <what to change>`) works on a copy of your project's last commit: the writer proposes each step
-  (read a file, write a file, run the tests); agent-platform runs it on the copy under its approval rules and runs the
-  tests in a Docker sandbox; then the reviewer reviews the change and a bounded number of fix rounds follow. A step
-  the approval rules hold back pauses the task until you approve or reject it. Limits (defaults): 60 model requests,
-  120 minutes, 40 coding turns, 25 fix turns, 2 review rounds (`project set-limits`).
-- **Your project folder is never written.** When a task is completed, `result` lists the files the change touches and
-  prints the git commands that bring it into your project; you run them yourself.
-
-## Supported in this candidate
-
-- Windows 10 or 11 (tested on Windows 11 only), **Python 3.14** (the only version tested), Git, **Docker Desktop**
-  running.
-- **Python projects tested with pytest**: the verified case.
-- **Lite**: a project's own test command, run in a Docker image already on your computer that you approve (never
-  pulled or built for you). Checked offline and with `python -m unittest` only: **no real project in another language
-  (npm, TypeScript, ...) has been verified.**
-
-## Download and install
-
-1. Get this repository into a short folder. With Git:
-   ```powershell
-   git clone https://github.com/sulikchina/agent_platform.git C:\apl
-   cd C:\apl\agent-platform
+   ```text
+   PowerShell> ap chat
+   you> /models
    ```
-   Without Git: on the repository's page choose **Code > Download ZIP**, then:
-   ```powershell
-   Expand-Archive $HOME\Downloads\agent_platform-main.zip C:\
-   cd C:\agent_platform-main\agent-platform
-   ```
-   These are the files of the checked release zip `agent-platform-local-0.2.0rc5.zip` (SHA256 `b1829ecc7ab6025d3efa31d06b9ed9af6e728e37989dd7747f5ef61e6174411e`);
-   `MANIFEST.json` lists each file's SHA256.
-2. Install, in PowerShell, from that `agent-platform` folder:
-   ```powershell
-   py -3.14 -m venv .venv
-   .venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements-local.txt (Get-Item ..\packages\local_ai_accounts-*.whl).FullName
-   .venv\Scripts\python.exe integrations\local_tasks.py check
-   .venv\Scripts\python.exe integrations\local_accounts.py providers
-   ```
-   **Go on only when `check` ends with `ready`.** It checks the pinned packages, local-ai-accounts and the task flow's
-   modules, and calls no model; until the install is whole every `local_tasks.py` command refuses and names what is
-   missing. `providers` lists the tools it found, without calling any model. local-ai-accounts is installed from
-   `packages\` in this repository; only the pinned packages come from PyPI.
-3. The short command `ap`, once, from the same folder:
-   ```powershell
-   .venv\Scripts\python.exe integrations\ap.py setup
-   ```
-   It checks the install first, refuses if your computer already has another `ap` (`--name` chooses another name),
-   writes a small launcher into `%LOCALAPPDATA%\agent-platform-local\bin` and adds that folder to your user PATH.
-   `ap setup --remove` takes it all back. Then open a **new** terminal (VS Code: close and reopen it; see "Install
-   problems").
 
-## Your accounts and paid-usage settings (once, each person their own)
+   Choose a provider → **Sign in** (the provider's own sign-in) → a model → **Chat**. Your first question typed at
+   `you>` is the first real model request; nothing is sent before it.
 
-Everyone signs in with their own accounts on their own computer; nothing is shared. Sign-ins and your statement about
-paid usage go only through these commands (from the `agent-platform` folder). A statement is your word that you
-checked one setting of one account in that provider's own settings; the tool cannot read that setting, so without your
-statement it calls nothing on that account. `confirm` without `--i-checked` only shows the sentence you would state.
+In this guide `PowerShell>` is what you type in the terminal, `you>` what you type in the chat, and `grok>`,
+`antigravity>`, `qoder>` … what you type in a provider's own direct chat. Commands, file names and model ids are
+typed exactly as shown.
 
-```powershell
-# Claude Code (a Claude subscription)
-.venv\Scripts\python.exe -m local_ai_accounts --provider claude connect
-.venv\Scripts\python.exe -m local_ai_accounts --provider claude confirm
-# In claude.ai, Settings > Usage: check that usage credits (extra usage) are off for this account. Only if they are:
-.venv\Scripts\python.exe -m local_ai_accounts --provider claude confirm --i-checked
+## What it is
 
-# OpenCode with no sign-in (free models only): pick a model marked "billing free"
-.venv\Scripts\python.exe -m local_ai_accounts --provider opencode models --refresh
+`ap` is a chat in your terminal that works with **your own** AI accounts through each provider's official command
+line program (CLI): Claude Code, Codex, OpenCode, Antigravity, Grok Build, Kimi Code, Qoder, Qwen Code, Cursor and
+MiniMax Code. Ask questions about the folder you are in, or start a **task**: a writer model changes a copy of your
+project, the tests run in a Docker sandbox, a reviewer model checks the change, and you take the result in yourself.
+It never uses a paid route by itself and never writes your project folder. This is a beta: its author tested it on one
+Windows 11 computer; you are among the first to try it.
+
+## How do I install it?
+
+| Needed | For | How |
+|---|---|---|
+| Windows 10 or 11 | everything | tested on Windows 11 only |
+| Python 3.14 | install, and running `ap` (it stays installed) | `winget install Python.Python.3.14`, or python.org (64-bit; tick "Add python.exe to PATH") |
+| Internet, once | the install (pip downloads the pinned packages from PyPI) | — |
+| The CLI of each provider you want | talking to that provider | `/models` → the provider → *Setup help* shows its official install command |
+| Git | tasks (`/task`) only | `winget install Git.Git` |
+| Docker Desktop, running | tasks (`/task`) only: the tests run in its sandbox | docker.com, then start it |
+
+**Only chatting:** run `Install.cmd`, install the CLI of one provider, done. **Tasks too:** also Git and Docker
+Desktop, a project folder that is a git repository with at least one commit, and Claude Code or OpenCode as writer
+and reviewer (the other providers chat only).
+
+`Install.cmd` copies the release to `%LOCALAPPDATA%\agent-platform-local\app\0.2.0rc6`, makes its own Python
+environment there, installs the pinned packages and local-ai-accounts 0.4.10 from the zip, runs the install's own
+check, and writes the `ap` command (a launcher in `%LOCALAPPDATA%\agent-platform-local\bin`, added to your user PATH).
+No administrator rights, no provider account, no model call. After it the unzipped folder is no longer needed. Step by
+step, updating and removing: [INSTALL.md](INSTALL.md).
+
+## How do I get the first answer?
+
+From an empty folder, with Claude Code as the example (any provider of the table below works the same way):
+
+```text
+PowerShell> mkdir "$HOME\ap-try"; cd "$HOME\ap-try"
+PowerShell> ap chat
+you> /models
 ```
 
-An OpenCode Zen account, the free models' limits and withdrawing a statement (`confirm --revoke`) are in
-[INSTALL.md](INSTALL.md). A priced model is never used; paid usage seen during a call stops the
-next one until you check and state again.
+1. Choose **Claude Code**. Not installed yet? Its row says so: press Enter → *Setup help* → *Copy the install
+   command*; run it in a second terminal (`PowerShell> irm https://claude.ai/install.ps1 | iex`), then choose
+   *Re-check*.
+2. Choose **Sign in**: Claude Code's own sign-in starts and opens your browser (its address also stays on the screen
+   to copy). Sign in with your Claude account; the chat checks again and shows that account's models.
+3. Claude Code, OpenCode Zen: once per account, your paid-usage statement. `you> /statement` shows the two commands;
+   check the setting it names on the provider's site (for Claude: Settings → Usage, extra usage off), then run the
+   second command in PowerShell. Without it nothing is asked on that account.
+4. Choose a model (for example `opus`), then **Chat**, then an effort level if the model lists levels (*Default*
+   always works).
+5. Ask:
 
-## Choosing the writer and the reviewer
+   ```text
+   you> What is in this folder?
+   ```
 
-- The chat asks when it opens a project that has no record yet: `writer (provider:model)` and
-  `reviewer (provider:model)`, each with its profile (`default` if you just press Enter).
-- Or in a terminal: `project init --dir <folder> --coder claude:sonnet --reviewer opencode:opencode/<a free model>`.
-- Later, in the chat: `writer: provider:model[@profile]` or `reviewer: provider:model[@profile]`; in a terminal:
-  `project set-role --dir <folder> --role coder|reviewer --use PROVIDER[:MODEL]`, or `task select` for a running task.
-  Every earlier choice is kept in the history. Alternatives (`--alt`) are used only after a used-up quota or a missing
-  model, each checked again.
+   **This line sends the first real model request.** Under the answer: the model that answered, the tokens and the
+   time.
 
-## Using it: the chat
+Direct chat providers (Antigravity, Grok Build, Kimi, Qoder, Qwen, Cursor, MiniMax) are chosen the same way. For all
+of them but Antigravity the chat asks once per session, before the first message, whether extra credits could be spent
+on that account (only *yes* goes on; check the provider's own usage page first). Then the prompt changes to the
+provider's own (`grok>` …).
 
-```powershell
-cd C:\work\calc-example
-ap chat
+## What do the chat, the writer and the reviewer do?
+
+One example, in a project that is a git repository with a commit (Git and Docker Desktop installed and running):
+
+```text
+PowerShell> cd C:\work\calc-example
+PowerShell> ap chat
+you> /models            → Claude Code → sonnet → Writer;  then /models → OpenCode → a free model → Reviewer
+you> What does add() do?
+   (an answer; nothing is changed)
+you> /task Make add() return the sum; the tests must pass.
+  · task t20261127-1530-ab12: preparing a copy of your last commit
+  · writing the change (claude:sonnet)…
+  · running the tests…
+  · tests passed
+  · reviewing (opencode:opencode/…)…
+  · review: approved
+→ completed. "result" shows the change and how to take it in; "usage" what it used.
+you> /result
 ```
 
-(`ap chat --dir "C:\work\calc-example"` from anywhere; without `ap`:
-`.venv\Scripts\python.exe integrations\local_chat.py --dir C:\work\calc-example`.)
+- **Chat** answers questions and changes nothing.
+- **Writer** makes the change in a copy of your last commit (never in your folder), with the platform's own tools;
+  a step that needs your approval stops the task: `you> /approve` (optionally `/approve only calc.py`) or
+  `you> /reject why`.
+- **Tests** run in the Docker sandbox; **Reviewer** judges the change and the test result. A task is *completed* only
+  when the last tests passed and the last review approved, on the same state.
+- **`/result`** lists the changed files and prints the git commands that bring the change into your folder; you run
+  them yourself.
+- **`/review codex [instruction]`** asks Codex for an opinion on the tested change, by hand; Codex never writes or
+  reviews a task.
 
-- **Question or task:** plain words are a question (nothing changes); `task: <what to change>` starts a task, one at a
-  time, with one short line per step; an approval it needs, a stop (a used-up quota, for one) or an error is shown in
-  full.
-- **Words:** `approve`, `reject: why`, `status`, `continue`, `usage`, `result`, `history` (`history 3` shows one
-  message whole), `help`, `quit`; Turkish words work too: `durum`, `devam`, `kullanım`, `sonuç`, `geçmiş`, `yardım`,
-  `çık`.
-- **`/` and Enter** opens the menu: everything the chat does, and every account and settings action with a line on
-  what it does; what runs only in a terminal (signing in, your paid-usage statement, Lite, alternatives, limits) is
-  shown with its full command. Every word works after `/` too (`/kullanım`, `/geçmiş 3`); an unknown `/word` is never
-  sent to the model. `/hesaplar` shows each tool's sign-in as last known; `/hesaplar yenile` asks the tools now (their
-  own status commands, no model call).
-- Closing keeps everything; opening again shows the last answer whole and where the task stands, and moves nothing on
-  by itself. The same steps exist as terminal commands (`task run`, `task approve|reject`, `task continue`,
-  `task status`, `task usage`, `task result`): [INSTALL.md](INSTALL.md).
+In a **direct chat** (Antigravity, Grok Build, Kimi, Qoder, Qwen, Cursor, MiniMax) the provider's own CLI does the
+work: only what you type goes to it, its answers and permission questions show in the chat, and you decide each
+permission. There is no task, writer or reviewer there. `/models` typed there opens the local menu (nothing is sent);
+`/end` returns to `you>`.
 
-## Taking a change into your project
+## Which provider supports what?
 
-A task starts from your project's **last commit** (uncommitted changes are not in it) and works only on its own copy.
-`result` lists the files the change touches and prints the git commands: `git fetch` of the task's branch and
-`git diff` to look at it (they change nothing), then, with your working tree clean, `git merge --squash FETCH_HEAD`,
-which brings the change in staged but not committed: run your tests and commit it yourself. A patch file is printed
-as well (`git apply --3way`).
+The items of `/models`, in its order. *Real* = a real answer was received in the author's tests (2026-11); *fake CLI
+only* = tested only with a stand-in program; *plan/quota block* = the real request was refused or answered only with a
+plan notice on the tested account (another account or plan may differ).
 
-## What the numbers mean
+| `/models` item | CLI | Sign-in | Roles | Checked |
+|---|---|---|---|---|
+| Codex | `codex` | `codex login` (browser) | chat (asks your permission for each question); `/review codex` | real (chat) |
+| Claude Code | `claude` | `claude auth login --claudeai` (browser) | chat, writer, reviewer | real (all three) |
+| OpenCode | `opencode` | none for its free models; `opencode providers login` (its own screen) | chat, writer, reviewer | real (chat); as reviewer its free models' limit stopped the calls (quota block) |
+| Antigravity chat | `agy` | `agy acp --login` (Google; its own screen) | direct chat | real |
+| Grok Build | `grok` | grok.com sign-in at its first run (its own screen) | direct chat | real |
+| Kimi Code | `kimi` | `/login` inside `kimi` | direct chat | fake CLI only |
+| Qoder Global | `qoder` | `qoder login` (browser) | direct chat | plan/quota block (HTTP 403 with a pricing page) |
+| Qoder CN | `qodercn` | `qodercn login` (browser) | direct chat | fake CLI only |
+| Qwen Code | `qwen` | `/auth` inside `qwen` | direct chat | fake CLI only |
+| Cursor | `cursor-agent` | `cursor-agent login` | direct chat | plan block ("Upgrade your plan to continue") |
+| MiniMax Code | `mcode` | `mcode login` | direct chat | fake CLI only |
 
-`usage` (chat) and `task usage` show what the calls used, by role:
+**Qoder Global and Qoder CN** are two separate services with their own programs (`qoder`, `qodercn`), accounts and
+sessions; nothing is shared between them. When Qoder's list is empty here, the chat says exactly what it could read
+and that Qoder's own model screen shows the models, plan and credits: in a new terminal `PowerShell> qoder`, then
+`/model` in Qoder's screen, `/exit` to leave (what it shows holds for that account only). **Codex** only answers chat
+questions, each after your permission, and gives an opinion with `/review codex`; it never writes or reviews a task.
+The last item, *Sign in to a provider…* (also `/connect`), runs any provider's own sign-in.
 
-- **Tokens**, as each tool reported them, kept apart: input, cache read, cache write, output, reasoning.
-- **Quota**: the plan's usage windows as the tool reported them (percent used); never converted into tokens, and no
-  remaining quota is estimated ("estimates: none").
-- **Cost**: only a figure a tool itself reported (its own estimate, not a bill); usually none on a subscription.
-- **Unknown is never zero:** a count a tool did not report is shown as not reported, and every sum says over how many
-  calls it runs.
-- **Local totals** cover only the calls made through this install's profile; the same account's use in the tool's own
-  app, on the web or on another computer is not in them.
+## How do I read the usage?
 
-## Data and security boundaries
+`/usage` is a short summary; `/usage details` shows each message once. From the records, with no model call:
 
-- **Every model call sends data to that provider.** A question sends what the writer reads of your project; a task
-  sends its conversation, which holds the code it works on. Use it only for projects you may send to that provider
-  under your account's terms.
-- **Questions** run the tool's own program on your computer, in your project folder, with its own read-only rules
-  (Claude Code: Read, Glob, Grep; OpenCode: its read-only agent, bash denied). They write nothing and run no command,
-  but they are not in agent-platform's sandbox.
-- **Tasks**: the tool runs none of its own tools, in a private empty folder (not your project); agent-platform's own
-  tools act on the copy under the approval rules; your project's code (its tests) runs only in the Docker sandbox,
-  never directly on your computer.
-- Answers are untrusted text; no key is passed to a tool; a call that could be billed beyond your plan is refused.
+```text
+you> /usage details
+  #12  2026-11-27 15:30  chat · claude:sonnet → claude-sonnet-5
+    tokens: input 8,151 · output 24 · cache read 6,275 · cache write 1,200 · model requests 1 · calls 1
+    took 12.5 s · end-to-end output tokens/s = 24 / 12.5 s = 1.9
+    effort: chosen Default · given nothing (the tool's own setting)
+  #14  2026-11-27 15:32  Antigravity chat · Gemini 4 Neon
+    tokens: input 9,572 · output 31 · thinking 28 · cache read 0 · total 9,603
+```
 
-## Known limits
+- `claude:sonnet → claude-sonnet-5`: the model you chose → the model that answered, as the tool reported it.
+- *effort*: what you chose and what was given to the tool; no tool here reports back what the model did with it.
+- *took*: from the moment you sent the message to the whole answer on the screen; *tokens/s* = output tokens / those
+  seconds. *model requests*: one message may make several.
+- *input / output / cache read / cache write*: as the provider reported them. **`0` is a real zero the provider
+  reported; "not reported" means it said nothing**: an unknown is never shown as 0. A plan block or a refusal counts
+  no answer and leaves its tokens and cost unknown.
 
-- **Codex** is not used for writing or reviewing: one of its tools cannot be turned off, so no turn of it can be shown
-  to use no tool. Its model-only trial (`--codex-trial`) is locked in this candidate and refused with the reason. The
-  terminal's question command (`local_accounts.py`) asks Codex only with `--allow-codex-commands`, per question.
-- Windows only (11 tested), Python 3.14 only, Docker Desktop required; Linux and macOS were not checked.
-- Verified: Python projects with pytest. Lite: no real project in another language verified; test images are never
-  set up for you.
-- A task starts from the last commit; uncommitted changes are not in it.
-- Not tried by friends yet. 0.2.0rc5 itself has not been run with a real model; earlier candidates of the same flow
-  completed a real task with Claude Code.
+## How do I continue?
 
-## Install problems
+- **The same folder:** `ap chat` there again opens its chat where it was (the last answer is shown); a task never
+  moves on by itself.
+- **A subfolder** has its own chat: `C:\work\proje` and `C:\work\proje\test` are two chats.
+- **Local history:** `/history` lists the messages, `/history 3` shows one whole.
+- **The provider's session:** the header says whether the provider's own session goes on, or only the local history
+  was restored (the provider does not see the earlier messages then). A direct chat never sends old messages by
+  itself.
+- **Another model takes a task over:** when a task stopped (a used-up quota, for example):
 
-- pip stops with `Could not find a version that satisfies the requirement <name>==<version> (from versions: none)`:
-  it could not read that package's page on PyPI at that moment; nothing was installed. Run the same pip command
-  again (`-v` shows pip's reason).
-- A pip error about a path that is too long: use a shorter folder (as `C:\apl` above).
-- `check` does not end with `ready`: it names what is missing; fix that first.
-- `ap` is not recognized: open a new terminal. In VS Code, close and reopen it, or read the PATH again in the open
-  terminal:
-  `$env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")`
-- `ap setup` refuses because another `ap` exists: choose another name,
-  `.venv\Scripts\python.exe integrations\ap.py setup --name <another name>`.
-- Docker Desktop not running: start it; a task stops before its first model call when Docker cannot be reached.
-- OpenCode's free models can run out ("Free usage limit reached"): the task pauses and says so; choose another model
-  and `continue`.
+  ```text
+  → paused: You've hit your session limit
+    meaning: the provider did not complete this call (its own words above); once its quota is back, or with another model (/select), say continue
+  you> /select writer opencode:opencode/<a free model>
+  → in this task the writer is now opencode:opencode/<a free model> (profile default) from its next call; …
+  you> /continue
+  → handover: the new writer's first request carries this task's brief (made from its record; no extra model call)
+  ```
 
-## A first try for a friend (about 15 minutes)
+  The brief holds the goal, your approvals in full (a pause still waiting stays waiting), the work and the change so
+  far, the tests, the reviewer's open findings, why it stopped and the next step. `/select reviewer …` does the same
+  for the reviewer. A call whose outcome is not known is never sent again: settle it first (`/settle`).
 
-1. Install as above until `check` says `ready`; run `ap setup` and open a new terminal.
-2. Connect Claude Code and make the statement (or use OpenCode's free models only).
-3. Make the example project (from the `agent-platform` folder):
-   ```powershell
-   Copy-Item -Recurse ..\example\project C:\work\calc-example
-   git -C C:\work\calc-example init
-   git -C C:\work\calc-example add .
-   git -C C:\work\calc-example commit -m start
-   ```
-4. `cd C:\work\calc-example`, then `ap chat`. When asked, writer `claude:sonnet`, reviewer `claude:sonnet` (or an
-   OpenCode model listed as free).
-5. Ask a question, for example `What does test_calc.py test?`
-6. Type `task: ` followed by the text of `example\TASK.md`; answer `approve` or `reject: why` when it asks; then
-   `usage` and `result`, and run the git commands it prints in `C:\work\calc-example`.
-7. Send back what happened: any error in full, and the lines `usage` printed.
+## How do I find the commands, and what if something goes wrong?
 
-## More detail
+Type `/` on an empty `you>` line: a list opens under the cursor. Keep typing to search (`/mo` → `/models`), ↑ ↓ to
+move, Enter to run, Tab to complete, Esc (or Backspace over the `/`) to close. `/help` prints them all.
 
-- [INSTALL.md](INSTALL.md): the release's guide (OpenCode Zen, the terminal commands, Lite, removing everything).
-- `MANIFEST.json`: the release, its versions and each file's SHA256.
+| Purpose | Commands |
+|---|---|
+| Models and accounts | `/models`, `/connect`, `/accounts`, `/language` |
+| Messages | a plain line asks; `/history`, `/usage`, `/quit` |
+| Tasks | `/task`, `/status`, `/approve`, `/reject`, `/continue`, `/select`, `/result`, `/tasks`, `/settings`, `/writer`, `/reviewer`, `/review codex` |
+| Shown as a terminal command | `/statement`, `/settle`, `/disconnect`, `/limits`, `/alternatives`, `/environment`, `/tests`, `/try-tests`, `/check`, `/setup` |
+
+| Problem | What to do |
+|---|---|
+| `ap` is not recognized | Open a **new** terminal after the install. In VS Code, close and reopen VS Code. |
+| An older version opens | `PowerShell> ap help` shows what runs; run the new `Install.cmd` again. |
+| The provider's CLI is missing | `/models` → its row → Enter → *Setup help* (official command and page) → *Re-check*. |
+| "sign-in needed" | `/connect <tool>` or `/models` → the provider → *Sign in*. |
+| The model list is empty | The chat says what it could read; Qoder: see its own `/model` screen (above). |
+| Quota used up / plan block | The provider's own words are shown with their meaning; wait, or choose another model (`/models`, in a task `/select`). Nothing is resent. |
+| A task cannot start | Git missing or the folder has no commit (the chat says which); Docker Desktop not running; `/try-tests` runs the tests once, with no model. |
+
+**Update:** download the new zip and run its `Install.cmd`; chats, projects and sign-ins are kept. **Remove:**
+`Uninstall.cmd` (in the unzipped folder, or in `%LOCALAPPDATA%\agent-platform-local\app\0.2.0rc6`); it asks before
+deleting any record. Details: [INSTALL.md](INSTALL.md).

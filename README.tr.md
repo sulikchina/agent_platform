@@ -1,218 +1,223 @@
-[English](README.md) | **Türkçe** | [Русский](README.ru.md)
+[English](README.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md)
 
-# agent-platform-local 0.2.0rc5: kendi hesaplarınızla yapay zekâ ile kodlama (sürüm adayı)
+# agent-platform-local 0.2.0rc6 (beta)
 
-Arkadaşlarla denemek için bir sürüm adayı; bitmiş bir ürün değil. Kodu hangi yapay zekânın yazacağını ve hangisinin
-inceleyeceğini **kendi** aboneliklerinizle siz seçersiniz. agent-platform kodlamayı projenizin bir kopyasında, kendi
-araçları, onay kapısı ve Docker sanal alanıyla yürütür; ardından testleri, incelemeyi ve sınırlı sayıda düzeltmeyi
-yapar ve her çağrının ne kullandığını gösterir. Kendiliğinden hiçbir ücretli yolu kullanmaz ve proje klasörünüze
-asla yazmaz: sonucu projenize siz alırsınız. Bu aday agent-platform **0.2.0rc5** ve local-ai-accounts **0.4.4**'tür
-(yapay zekâ araçlarıyla konuşan kısım; `packages/` içinde wheel olarak gelir, bu deponun dışında hiçbir şey gerekmez).
+## Hızlı başlangıç
 
-## Nasıl çalışır
+1. `agent-platform-local-0.2.0rc6.zip` dosyasını istediğiniz yere çıkarın (İndirilenler olur).
+2. Çıkan klasörde **`Install.cmd`** dosyasına çift tıklayın ve dilinizi seçin. Windows dosyayı çalıştırıp
+   çalıştırmayacağınızı sorabilir: *Çalıştır*'ı seçin. Bir kez **Python 3.14** ve internet gerekir; Python yoksa nasıl
+   kuracağınızı söyler.
+3. Herhangi bir klasörde: Gezgin → sağ tık → **Terminalde aç**, sonra şunları yazın:
 
-- **Sağlayıcılar.** Yapay zekâ araçlarının kendi komut satırı programları, sizin hesaplarınızla oturum açılmış olarak
-  (onları local-ai-accounts yönetir): **Claude Code** (Claude aboneliği) ve **OpenCode** (ücretsiz modelleri hesap
-  istemez; OpenCode Zen hesabı da olur) yazar ve inceler. **Codex yazma ve incelemede kullanılmaz** ("Bilinen
-  sınırlamalar"a bakın). Grok, Qoder, Cursor ve Antigravity sunulmaz.
-- **Soru** (sohbette düz cümle) yazıcıya gider; yazıcı projenizi kendi salt okunur araçlarıyla okur ve cevaplar.
-  Hiçbir şeyi değiştirmez.
-- **Görev** (`task: <what to change>`) projenizin son commit'inin bir kopyasında çalışır: yazıcı her adımı önerir
-  (dosya oku, dosya yaz, testleri çalıştır); agent-platform adımı kopyada, onay kurallarına göre yürütür ve testleri
-  Docker sanal alanında çalıştırır; sonra inceleyici değişikliği inceler ve sınırlı sayıda düzeltme turu gelir. Onay
-  kurallarının tuttuğu bir adım, siz onaylayana ya da reddedene kadar görevi duraklatır. Sınırlar (varsayılan): 60
-  model isteği, 120 dakika, 40 kodlama turu, 25 düzeltme turu, 2 inceleme turu (`project set-limits`).
-- **Proje klasörünüze asla yazılmaz.** Görev tamamlandığında `result`, değişikliğin dokunduğu dosyaları listeler ve
-  değişikliği projenize alacak git komutlarını yazar; onları siz çalıştırırsınız.
-
-## Bu adayda desteklenenler
-
-- Windows 10 veya 11 (yalnız Windows 11'de denendi), **Python 3.14** (denenen tek sürüm), Git, çalışır durumda
-  **Docker Desktop**.
-- **pytest ile test edilen Python projeleri**: doğrulanmış kapsam.
-- **Lite**: projenin kendi test komutu, bilgisayarınızda zaten bulunan ve sizin onayladığınız bir Docker imajında
-  çalışır (sizin yerinize asla indirilmez ya da kurulmaz). Yalnız ağsız ve `python -m unittest` ile denendi:
-  **başka dilde (npm, TypeScript, ...) gerçek bir proje doğrulanmadı.**
-
-## İndirme ve kurulum
-
-1. Bu depoyu kısa yollu bir klasöre alın. Git ile:
-   ```powershell
-   git clone https://github.com/sulikchina/agent_platform.git C:\apl
-   cd C:\apl\agent-platform
+   ```text
+   PowerShell> ap chat
+   you> /models
    ```
-   Git olmadan: deponun sayfasında **Code > Download ZIP** seçin, sonra:
-   ```powershell
-   Expand-Archive $HOME\Downloads\agent_platform-main.zip C:\
-   cd C:\agent_platform-main\agent-platform
-   ```
-   Bunlar denetlenmiş sürüm ZIP'inin, `agent-platform-local-0.2.0rc5.zip` (SHA256 `b1829ecc7ab6025d3efa31d06b9ed9af6e728e37989dd7747f5ef61e6174411e`), dosyalarıdır;
-   `MANIFEST.json` her dosyanın SHA256'sını listeler.
-2. PowerShell'de, o `agent-platform` klasöründen kurun:
-   ```powershell
-   py -3.14 -m venv .venv
-   .venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements-local.txt (Get-Item ..\packages\local_ai_accounts-*.whl).FullName
-   .venv\Scripts\python.exe integrations\local_tasks.py check
-   .venv\Scripts\python.exe integrations\local_accounts.py providers
-   ```
-   **Yalnız `check` `ready` ile bittiğinde devam edin.** Sabitlenmiş paketleri, local-ai-accounts'u ve görev
-   akışının modüllerini denetler, hiçbir model çağırmaz; kurulum tamamlanana kadar her `local_tasks.py` komutu
-   reddeder ve eksik olanı söyler. `providers`, bulduğu araçları hiçbir model çağırmadan listeler. local-ai-accounts
-   bu depodaki `packages\` klasöründen kurulur; PyPI'dan yalnız sabitlenmiş paketler gelir.
-3. Kısa komut `ap`, bir kez, aynı klasörden:
-   ```powershell
-   .venv\Scripts\python.exe integrations\ap.py setup
-   ```
-   Önce kurulumu denetler; bilgisayarınızda başka bir `ap` varsa reddeder (`--name` başka bir ad seçer);
-   `%LOCALAPPDATA%\agent-platform-local\bin` içine küçük bir başlatıcı yazar ve bu klasörü kullanıcı PATH'inize
-   ekler. `ap setup --remove` hepsini geri alır. Sonra **yeni** bir terminal açın (VS Code: kapatıp yeniden açın;
-   "Kurulum sorunları"na bakın).
 
-## Hesaplarınız ve ücret ayarları (bir kez, herkes kendi hesabıyla)
+   Bir sağlayıcı seçin → **Giriş yap** (sağlayıcının kendi girişi) → bir model → **Sohbet**. `you>` satırına
+   yazdığınız ilk soru ilk gerçek model isteğidir; ondan önce hiçbir şey gönderilmez.
 
-Herkes kendi bilgisayarında kendi hesaplarıyla oturum açar; hiçbir şey paylaşılmaz. Oturum açma ve ücretli kullanım
-hakkındaki beyanınız yalnız bu komutlarla yapılır (`agent-platform` klasöründen). Beyan, bir hesabın tek bir ayarını o
-sağlayıcının kendi ayarlarında kontrol ettiğinize dair sözünüzdür; araç bu ayarı okuyamaz, bu yüzden beyanınız
-olmadan o hesapta hiçbir şey çağırmaz. `--i-checked` olmadan `confirm` yalnız beyan edeceğiniz cümleyi gösterir.
+Bu rehberde `PowerShell>` terminale, `you>` sohbete, `grok>`, `antigravity>`, `qoder>` … ise bir sağlayıcının kendi
+doğrudan sohbetine yazdıklarınızı gösterir. Komutlar, dosya adları ve model kimlikleri gösterildiği gibi aynen yazılır.
 
-```powershell
-# Claude Code (a Claude subscription)
-.venv\Scripts\python.exe -m local_ai_accounts --provider claude connect
-.venv\Scripts\python.exe -m local_ai_accounts --provider claude confirm
-# In claude.ai, Settings > Usage: check that usage credits (extra usage) are off for this account. Only if they are:
-.venv\Scripts\python.exe -m local_ai_accounts --provider claude confirm --i-checked
+## Bu nedir?
 
-# OpenCode with no sign-in (free models only): pick a model marked "billing free"
-.venv\Scripts\python.exe -m local_ai_accounts --provider opencode models --refresh
+`ap`, terminalinizde çalışan bir sohbettir; **kendi** yapay zekâ hesaplarınızla, her sağlayıcının resmî komut satırı
+programı (CLI) üzerinden çalışır: Claude Code, Codex, OpenCode, Antigravity, Grok Build, Kimi Code, Qoder, Qwen Code,
+Cursor ve MiniMax Code. Bulunduğunuz klasör hakkında soru sorabilir ya da bir **görev** başlatabilirsiniz: bir yazıcı
+model projenizin bir kopyasını değiştirir, testler Docker sandbox'ında çalışır, bir inceleyici model değişikliği
+denetler ve sonucu projenize siz alırsınız. Kendiliğinden hiçbir ücretli yol kullanmaz ve proje klasörünüze hiçbir şey
+yazmaz. Bu bir beta: yazarı bir Windows 11 bilgisayarında denedi; ilk deneyenlerdensiniz.
+
+## Nasıl kurarım?
+
+| Gereken | Ne için | Nasıl |
+|---|---|---|
+| Windows 10 ya da 11 | her şey | yalnız Windows 11'de denendi |
+| Python 3.14 | kurulum ve `ap`'nin çalışması (kurulu kalmalı) | `winget install Python.Python.3.14` ya da python.org (64-bit; "Add python.exe to PATH" işaretli) |
+| İnternet, bir kez | kurulum (pip sabitlenmiş paketleri PyPI'dan indirir) | — |
+| Denemek istediğiniz her sağlayıcının CLI'ı | o sağlayıcıyla konuşmak | `/models` → sağlayıcı → *Kurulum yardımı* resmî kurulum komutunu gösterir |
+| Git | yalnız görevler (`/task`) | `winget install Git.Git` |
+| Docker Desktop, çalışır hâlde | yalnız görevler (`/task`): testler onun sandbox'ında çalışır | docker.com, sonra başlatın |
+
+**Yalnız sohbet:** `Install.cmd`'yi çalıştırın, bir sağlayıcının CLI'ını kurun, bitti. **Görevler de:** ayrıca Git ve
+Docker Desktop, en az bir commit'i olan bir git deposu olan proje klasörü, yazıcı ve inceleyici olarak Claude Code ya
+da OpenCode (diğer sağlayıcılar yalnız sohbet eder).
+
+`Install.cmd` sürümü `%LOCALAPPDATA%\agent-platform-local\app\0.2.0rc6` klasörüne kopyalar, orada kendi Python
+ortamını kurar, sabitlenmiş paketleri ve zipteki local-ai-accounts 0.4.10'u yükler, kurulumun kendi denetimini
+çalıştırır ve `ap` komutunu yazar (`%LOCALAPPDATA%\agent-platform-local\bin` içinde bir başlatıcı; bu klasör kullanıcı
+PATH'inize eklenir). Yönetici yetkisi, sağlayıcı hesabı ya da model çağrısı yok. Sonrasında zipten çıkan klasöre
+gerek kalmaz. Adım adım kurulum, güncelleme ve kaldırma: [INSTALL.tr.md](INSTALL.tr.md).
+
+## İlk yanıtı nasıl alırım?
+
+Boş bir klasörden, örnek olarak Claude Code ile (aşağıdaki tablodaki her sağlayıcı aynı yoldan gider):
+
+```text
+PowerShell> mkdir "$HOME\ap-deneme"; cd "$HOME\ap-deneme"
+PowerShell> ap chat
+you> /models
 ```
 
-(Kod bloğundaki açıklamalar: claude.ai'de Settings > Usage altında bu hesap için kullanım kredilerinin (extra usage)
-kapalı olduğunu kontrol edin; yalnız kapalıysa `--i-checked` ile beyan edin. OpenCode'da oturum açmadan yalnız
-ücretsiz modeller kullanılır: "billing free" işaretli bir model seçin.)
+1. **Claude Code**'u seçin. Henüz kurulu değil mi? Satırı bunu söyler: Enter'a basın → *Kurulum yardımı* →
+   *Kurulum komutunu kopyala*; ikinci bir terminalde çalıştırın (`PowerShell> irm https://claude.ai/install.ps1 | iex`),
+   sonra *Yeniden denetle*.
+2. **Giriş yap**'ı seçin: Claude Code'un kendi girişi başlar ve tarayıcınızı açar (adres kopyalamak için ekranda da
+   kalır). Claude hesabınızla giriş yapın; sohbet yeniden denetler ve o hesabın modellerini gösterir.
+3. Claude Code ve OpenCode Zen için hesap başına bir kez ücretli kullanım beyanı: `you> /statement` iki komutu
+   gösterir; sağlayıcının sitesinde belirttiği ayarı denetleyin (Claude: Settings → Usage, ek kullanım kapalı), sonra
+   ikinci komutu PowerShell'de çalıştırın. Beyan olmadan o hesapta hiçbir şey sorulmaz.
+4. Bir model seçin (örneğin `opus`), sonra **Sohbet**, sonra model düzey listeliyorsa bir effort (*Varsayılan* her
+   zaman olur).
+5. Sorun:
 
-OpenCode Zen hesabı, ücretsiz modellerin sınırları ve bir beyanı geri çekmek (`confirm --revoke`)
-[INSTALL.md](INSTALL.md) içinde. Ücretli bir model asla kullanılmaz; bir çağrı sırasında
-görülen ücretli kullanım, siz yeniden kontrol edip beyan edene kadar sonraki çağrıyı durdurur.
+   ```text
+   you> Bu klasörde ne var?
+   ```
 
-## Yazıcıyı ve inceleyiciyi seçmek
+   **İlk gerçek model isteği bu satırla gönderilir.** Yanıtın altında: yanıtlayan model, tokenlar ve süre.
 
-- Sohbet, henüz kaydı olmayan bir projeyi açtığında sorar: `writer (provider:model)` ve
-  `reviewer (provider:model)`, her biri profiliyle (yalnız Enter'a basarsanız `default`).
-- Ya da terminalde: `project init --dir <folder> --coder claude:sonnet --reviewer opencode:opencode/<a free model>`.
-- Sonradan, sohbette: `writer: provider:model[@profile]` ya da `reviewer: provider:model[@profile]`; terminalde:
-  `project set-role --dir <folder> --role coder|reviewer --use PROVIDER[:MODEL]`, çalışan bir görev için
-  `task select`. Önceki her seçim geçmişte saklanır. Alternatifler (`--alt`) yalnız kota bittiğinde ya da model
-  bulunamadığında, her biri yeniden denetlenerek kullanılır.
+Doğrudan sohbet sağlayıcıları (Antigravity, Grok Build, Kimi, Qoder, Qwen, Cursor, MiniMax) aynı yoldan seçilir.
+Antigravity dışındakilerin hepsinde sohbet, oturum başına bir kez ve ilk mesajdan önce, o hesapta ek kredi
+harcanabilip harcanamayacağını sorar (yalnız *evet* devam ettirir; önce sağlayıcının kendi kullanım sayfasına bakın).
+Sonra istem sağlayıcının kendisininkine döner (`grok>` …).
 
-## Kullanım: sohbet
+## Sohbet, yazıcı ve inceleyici ne yapar?
 
-```powershell
-cd C:\work\calc-example
-ap chat
+Tek örnek; commit'i olan bir git deposu olan bir projede (Git ve Docker Desktop kurulu ve çalışır hâlde):
+
+```text
+PowerShell> cd C:\work\calc-example
+PowerShell> ap chat
+you> /models            → Claude Code → sonnet → Yazıcı;  sonra /models → OpenCode → ücretsiz bir model → İnceleyici
+you> add() ne yapıyor?
+   (bir yanıt; hiçbir şey değişmez)
+you> /task add() toplamı döndürsün; testler geçmeli.
+  · görev t20261127-1530-ab12: son commit'inizin bir kopyası hazırlanıyor
+  · değişiklik yazılıyor (claude:sonnet)…
+  · testler çalıştırılıyor…
+  · testler geçti
+  · inceleniyor (opencode:opencode/…)…
+  · inceleme: onaylandı
+→ tamamlandı. "result" değişikliği ve onu nasıl alacağınızı, "usage" neler harcandığını gösterir.
+you> /result
 ```
 
-(Her yerden `ap chat --dir "C:\work\calc-example"`; `ap` olmadan:
-`.venv\Scripts\python.exe integrations\local_chat.py --dir C:\work\calc-example`.)
+- **Sohbet** soruları yanıtlar, hiçbir şeyi değiştirmez.
+- **Yazıcı** değişikliği son commit'inizin bir kopyasında yapar (klasörünüzde asla), platformun kendi araçlarıyla;
+  onayınızı gerektiren bir adım görevi durdurur: `you> /approve` (isterseniz `/approve yalnız calc.py`) ya da
+  `you> /reject neden`.
+- **Testler** Docker sandbox'ında çalışır; **İnceleyici** değişikliği ve test sonucunu değerlendirir. Görev, son
+  testler geçtiğinde ve son inceleme onayladığında, aynı durum üzerinde, *tamamlanmış* olur.
+- **`/result`** değişen dosyaları listeler ve değişikliği klasörünüze alacak git komutlarını yazar; onları siz
+  çalıştırırsınız.
+- **`/review codex [talimat]`** test edilmiş değişiklik için Codex'in görüşünü elle ister; Codex bir görevi asla
+  yazmaz ya da incelemez.
 
-- **Soru mu görev mi:** düz cümle sorudur (hiçbir şey değişmez); `task: <what to change>` bir görev başlatır; aynı
-  anda bir görev, her adım için kısa bir satır; gereken bir onay, bir durma (örneğin biten kota) ya da bir hata tam
-  olarak gösterilir.
-- **Sözcükler:** `approve`, `reject: why`, `status`, `continue`, `usage`, `result`, `history` (`history 3` bir
-  mesajı tam gösterir), `help`, `quit`; Türkçe sözcükler de çalışır: `durum`, `devam`, `kullanım`, `sonuç`, `geçmiş`,
-  `yardım`, `çık`.
-- **`/` ve Enter** menüyü açar: sohbetin yaptığı her şey ve her hesap ve ayar işlemi, ne yaptığına dair birer
-  satırla; yalnız terminalde yapılanlar (oturum açma, ücretli kullanım beyanı, Lite, alternatifler, sınırlar) tam
-  komutlarıyla gösterilir. Her sözcük `/` ile de çalışır (`/kullanım`, `/geçmiş 3`); bilinmeyen bir `/sözcük` modele
-  asla gönderilmez. `/hesaplar` her aracın oturumunu son bilinen hâliyle gösterir; `/hesaplar yenile` araçlara şimdi
-  sorar (kendi durum komutlarıyla, model çağrısı yok).
-- Kapatınca her şey saklanır; yeniden açınca son cevap tam olarak ve görevin nerede olduğu gösterilir, kendiliğinden
-  hiçbir şey ilerlemez. Aynı adımlar terminal komutları olarak da var (`task run`, `task approve|reject`,
-  `task continue`, `task status`, `task usage`, `task result`): [INSTALL.md](INSTALL.md).
+Bir **doğrudan sohbette** (Antigravity, Grok Build, Kimi, Qoder, Qwen, Cursor, MiniMax) işi sağlayıcının kendi CLI'ı
+yapar: ona yalnız sizin yazdıklarınız gider, yanıtları ve izin soruları sohbette görünür, her izne siz karar verirsiniz.
+Orada görev, yazıcı ya da inceleyici yoktur. Orada yazılan `/models` yerel menüyü açar (hiçbir şey gönderilmez);
+`/end` sizi `you>` satırına döndürür.
 
-## Değişikliği projenize almak
+## Hangi sağlayıcı neyi destekler?
 
-Görev projenizin **son commit'inden** başlar (commit edilmemiş değişiklikler içinde değildir) ve yalnız kendi
-kopyasında çalışır. `result` değişikliğin dokunduğu dosyaları listeler ve git komutlarını yazar: görevin dalının
-`git fetch`'i ve bakmak için `git diff` (hiçbir şey değiştirmezler); sonra çalışma ağacınız temizken
-`git merge --squash FETCH_HEAD`, değişikliği commit etmeden, staged olarak getirir: testlerinizi çalıştırın ve
-commit'i kendiniz yapın. Bir yama dosyası da yazılır (`git apply --3way`).
+`/models` öğeleri, menüdeki sırasıyla. *Gerçek* = yazarın denemelerinde gerçek bir yanıt alındı (2026-11); *yalnız
+sahte CLI* = yalnız yerine geçen bir programla denendi; *plan/kota engeli* = denenen hesapta gerçek istek reddedildi ya
+da yalnız bir plan uyarısıyla yanıtlandı (başka bir hesap ya da plan farklı olabilir).
 
-## Sayılar ne anlama gelir
+| `/models` öğesi | CLI | Giriş | Roller | Denetim |
+|---|---|---|---|---|
+| Codex | `codex` | `codex login` (tarayıcı) | sohbet (her soru için izninizi ister); `/review codex` | gerçek (sohbet) |
+| Claude Code | `claude` | `claude auth login --claudeai` (tarayıcı) | sohbet, yazıcı, inceleyici | gerçek (üçü de) |
+| OpenCode | `opencode` | ücretsiz modelleri için yok; `opencode providers login` (kendi ekranı) | sohbet, yazıcı, inceleyici | gerçek (sohbet); inceleyiciyken ücretsiz modellerin sınırı çağrıları durdurdu (kota engeli) |
+| Antigravity sohbeti | `agy` | `agy acp --login` (Google; kendi ekranı) | doğrudan sohbet | gerçek |
+| Grok Build | `grok` | ilk çalıştırmada grok.com girişi (kendi ekranı) | doğrudan sohbet | gerçek |
+| Kimi Code | `kimi` | `kimi` içinde `/login` | doğrudan sohbet | yalnız sahte CLI |
+| Qoder Global | `qoder` | `qoder login` (tarayıcı) | doğrudan sohbet | plan/kota engeli (fiyat sayfasıyla HTTP 403) |
+| Qoder CN | `qodercn` | `qodercn login` (tarayıcı) | doğrudan sohbet | yalnız sahte CLI |
+| Qwen Code | `qwen` | `qwen` içinde `/auth` | doğrudan sohbet | yalnız sahte CLI |
+| Cursor | `cursor-agent` | `cursor-agent login` | doğrudan sohbet | plan engeli ("Upgrade your plan to continue") |
+| MiniMax Code | `mcode` | `mcode login` | doğrudan sohbet | yalnız sahte CLI |
 
-`usage` (sohbet) ve `task usage`, çağrıların ne kullandığını role göre gösterir:
+**Qoder Global ve Qoder CN** kendi programları (`qoder`, `qodercn`), hesapları ve oturumları olan iki ayrı hizmettir;
+aralarında hiçbir şey paylaşılmaz. Qoder'ın listesi burada boş gelirse sohbet tam olarak neyi okuyabildiğini ve
+modellerin, planın ve kredinin Qoder'ın kendi model ekranında göründüğünü söyler: yeni bir terminalde
+`PowerShell> qoder`, Qoder'ın ekranında `/model`, çıkmak için `/exit` (orada görünen yalnız o hesap içindir).
+**Codex** yalnız sohbet sorularını, her biri için izninizden sonra yanıtlar ve `/review codex` ile görüş verir; bir
+görevi asla yazmaz ya da incelemez. Son öğe *Bir sağlayıcıya giriş yap…* (`/connect` de aynısı) herhangi bir
+sağlayıcının kendi girişini çalıştırır.
 
-- **Token'lar**, her aracın bildirdiği gibi, ayrı ayrı: girdi, önbellekten okunan, önbelleğe yazılan, çıktı,
-  akıl yürütme.
-- **Kota**: planın kullanım pencereleri, aracın bildirdiği gibi (kullanılan yüzde); asla token'a çevrilmez ve kalan
-  kota tahmin edilmez ("estimates: none").
-- **Maliyet**: yalnız bir aracın kendisinin bildirdiği rakam (kendi tahmini, fatura değil); abonelikte çoğu zaman
-  yoktur.
-- **Bilinmeyen asla sıfır değildir:** bir aracın bildirmediği sayı "bildirilmedi" olarak gösterilir ve her toplam
-  kaç çağrıya dayandığını söyler.
-- **Yerel toplamlar** yalnız bu kurulumun profiliyle yapılan çağrıları kapsar; aynı hesabın aracın kendi
-  uygulamasında, web'de ya da başka bir bilgisayarda kullanımı bunlarda yoktur.
+## Kullanımı nasıl okurum?
 
-## Veri ve güvenlik sınırları
+`/usage` kısa bir özettir; `/usage details` her mesajı bir kez gösterir. Kayıtlardan, model çağrısı olmadan:
 
-- **Her model çağrısı o sağlayıcıya veri gönderir.** Soru, yazıcının projenizden okuduğunu gönderir; görev, üzerinde
-  çalıştığı kodu içeren konuşmasını gönderir. Yalnız hesabınızın koşullarına göre o sağlayıcıya gönderebileceğiniz
-  projelerde kullanın.
-- **Sorular** aracın kendi programını bilgisayarınızda, proje klasörünüzde, kendi salt okunur kurallarıyla çalıştırır
-  (Claude Code: Read, Glob, Grep; OpenCode: salt okunur ajanı, bash yasak). Hiçbir şey yazmaz ve komut çalıştırmaz,
-  ama agent-platform'un sanal alanında değildir.
-- **Görevlerde** araç kendi araçlarından hiçbirini çalıştırmaz, özel boş bir klasörde çalışır (projenizde değil);
-  kopya üzerinde agent-platform'un kendi araçları onay kurallarına göre çalışır; projenizin kodu (testleri) yalnız
-  Docker sanal alanında çalışır, asla doğrudan bilgisayarınızda değil.
-- Cevaplar güvenilmeyen metindir; hiçbir anahtar bir araca verilmez; planınızın ötesinde ücretlendirilebilecek bir
-  çağrı reddedilir.
+```text
+you> /usage details
+  #12  2026-11-27 15:30  sohbet · claude:sonnet → claude-sonnet-5
+    token: girdi 8.151 · çıktı 24 · önbellek okuma 6.275 · önbellek yazma 1.200 · model isteği 1 · çağrı 1
+    süre 12,5 sn · uçtan uca çıktı tokenı/sn = 24 / 12,5 sn = 1,9
+    effort: seçilen Varsayılan · iletilen hiçbir şey (aracın kendi ayarı)
+  #14  2026-11-27 15:32  Antigravity sohbeti · Gemini 4 Neon
+    token: girdi 9.572 · çıktı 31 · düşünme 28 · önbellek okuma 0 · toplam 9.603
+```
 
-## Bilinen sınırlamalar
+- `claude:sonnet → claude-sonnet-5`: seçtiğiniz model → aracın bildirdiği, yanıtlayan model.
+- *effort*: seçtiğiniz ve araca iletilen; buradaki hiçbir araç modelin onunla ne yaptığını geri bildirmez.
+- *süre*: mesajı gönderdiğiniz andan yanıtın tamamı ekrana gelene kadar; *token/sn* = çıktı tokenı / bu saniyeler.
+  *model isteği*: bir mesaj birden çok istek yapabilir.
+- *girdi / çıktı / önbellek okuma / önbellek yazma*: sağlayıcının bildirdiği gibi. **`0`, sağlayıcının bildirdiği
+  gerçek bir sıfırdır; "bildirilmedi" hiçbir şey söylemediği anlamına gelir**: bilinmeyen asla 0 gösterilmez. Plan
+  engeli ya da ret yanıt sayılmaz; tokenları ve maliyeti bilinmiyor kalır.
 
-- **Codex** yazma ve incelemede kullanılmaz: araçlarından biri kapatılamaz, bu yüzden hiçbir turunun araç
-  kullanmadığı gösterilemez. Model-only denemesi (`--codex-trial`) bu adayda kilitlidir ve gerekçesiyle reddedilir.
-  Terminaldeki soru komutu (`local_accounts.py`) Codex'e yalnız `--allow-codex-commands` ile, soru başına sorar.
-- Yalnız Windows (11 denendi), yalnız Python 3.14, Docker Desktop gerekli; Linux ve macOS denetlenmedi.
-- Doğrulanan: pytest ile Python projeleri. Lite: başka dilde gerçek proje doğrulanmadı; test imajları sizin yerinize
-  asla hazırlanmaz.
-- Görev son commit'ten başlar; commit edilmemiş değişiklikler içinde değildir.
-- Arkadaşlar henüz denemedi. 0.2.0rc5'in kendisi gerçek bir modelle çalıştırılmadı; aynı akışın önceki adayları
-  Claude Code ile gerçek bir görevi baştan sona tamamladı.
+## Nasıl devam ederim?
 
-## Kurulum sorunları
+- **Aynı klasör:** orada yeniden `ap chat` o klasörün sohbetini kaldığı yerden açar (son yanıt gösterilir); bir görev
+  asla kendiliğinden ilerlemez.
+- **Bir alt klasörün** kendi sohbeti vardır: `C:\work\proje` ve `C:\work\proje\test` iki ayrı sohbettir.
+- **Yerel geçmiş:** `/history` mesajları listeler, `/history 3` birini tümüyle gösterir.
+- **Sağlayıcının oturumu:** başlık, sağlayıcının kendi oturumunun sürüp sürmediğini ya da yalnız yerel geçmişin geri
+  geldiğini söyler (o durumda sağlayıcı önceki mesajları görmez). Doğrudan sohbet eski mesajları asla kendiliğinden
+  göndermez.
+- **Görevi başka bir model devralır:** bir görev durduğunda (örneğin kota bittiğinde):
 
-- pip `Could not find a version that satisfies the requirement <name>==<version> (from versions: none)` ile durursa:
-  o anda PyPI'daki paket sayfasını okuyamamıştır; hiçbir şey kurulmadı. Aynı pip komutunu yeniden çalıştırın (`-v`
-  pip'in nedenini gösterir).
-- Yolun çok uzun olduğuna dair bir pip hatası: daha kısa bir klasör kullanın (yukarıdaki `C:\apl` gibi).
-- `check` `ready` ile bitmiyorsa: eksik olanı söyler; önce onu giderin.
-- `ap` tanınmıyorsa: yeni bir terminal açın. VS Code'da kapatıp yeniden açın ya da açık terminalde PATH'i yeniden
-  okuyun:
-  `$env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")`
-- Başka bir `ap` olduğu için `ap setup` reddederse başka bir ad seçin:
-  `.venv\Scripts\python.exe integrations\ap.py setup --name <another name>`.
-- Docker Desktop çalışmıyorsa: başlatın; Docker'a ulaşılamadığında görev ilk model çağrısından önce durur.
-- OpenCode'un ücretsiz modelleri bitebilir ("Free usage limit reached"): görev duraklar ve bunu söyler; başka bir
-  model seçin ve `continue` deyin.
+  ```text
+  → duraklatıldı: You've hit your session limit
+    anlamı: sağlayıcı bu çağrıyı tamamlamadı (kendi sözleri yukarıda); kotası dönünce ya da başka bir modelle (/select) continue yazın
+  you> /select yazıcı opencode:opencode/<ücretsiz bir model>
+  → bu görevde yazıcı artık opencode:opencode/<ücretsiz bir model> (profil default), bir sonraki çağrısından itibaren; …
+  you> /continue
+  → devir: yeni yazıcı ilk isteğinde bu görevin özetini alır (kaydından üretilir; ek model çağrısı yok)
+  ```
 
-## Bir arkadaş için ilk deneme (yaklaşık 15 dakika)
+  Özette amaç, onaylarınız tam olarak (bekleyen bir onay beklemede kalır), şimdiye kadarki iş ve değişiklik, testler,
+  inceleyicinin açık bulguları, görevin neden durduğu ve sıradaki adım vardır. `/select inceleyici …` inceleyici için
+  aynısını yapar. Sonucu bilinmeyen bir çağrı asla yeniden gönderilmez: önce onu çözün (`/settle`).
 
-1. `check` `ready` diyene kadar yukarıdaki gibi kurun; `ap setup` çalıştırın ve yeni bir terminal açın.
-2. Claude Code'a bağlanın ve beyanı yapın (ya da yalnız OpenCode'un ücretsiz modellerini kullanın).
-3. Örnek projeyi oluşturun (`agent-platform` klasöründen):
-   ```powershell
-   Copy-Item -Recurse ..\example\project C:\work\calc-example
-   git -C C:\work\calc-example init
-   git -C C:\work\calc-example add .
-   git -C C:\work\calc-example commit -m start
-   ```
-4. `cd C:\work\calc-example`, sonra `ap chat`. Sorulunca yazıcı `claude:sonnet`, inceleyici `claude:sonnet` (ya da
-   ücretsiz listelenen bir OpenCode modeli).
-5. Bir soru sorun, örneğin `What does test_calc.py test?`
-6. `task: ` yazıp ardından `example\TASK.md` metnini ekleyin; sorduğunda `approve` ya da `reject: why` deyin; sonra
-   `usage` ve `result`; yazdığı git komutlarını `C:\work\calc-example` içinde çalıştırın.
-7. Olanları geri bildirin: her hatayı tam olarak ve `usage`'ın yazdığı satırları.
+## Komutları nasıl bulurum, bir şey ters giderse?
 
-## Daha fazla ayrıntı
+Boş bir `you>` satırına `/` yazın: imlecin altında bir liste açılır. Aramak için yazmaya devam edin (`/mo` →
+`/models`), ↑ ↓ ile gezinin, Enter çalıştırır, Tab tamamlar, Esc (ya da `/` üzerinde Backspace) kapatır. `/help`
+hepsini yazdırır.
 
-- [INSTALL.md](INSTALL.md): sürümün rehberi (OpenCode Zen, terminal komutları, Lite, her şeyi kaldırma). İngilizcedir.
-- `MANIFEST.json`: sürüm, sürüm numaraları ve her dosyanın SHA256'sı.
+| Amaç | Komutlar |
+|---|---|
+| Modeller ve hesaplar | `/models`, `/connect`, `/accounts`, `/language` |
+| Mesajlar | düz bir satır soru sorar; `/history`, `/usage`, `/quit` |
+| Görevler | `/task`, `/status`, `/approve`, `/reject`, `/continue`, `/select`, `/result`, `/tasks`, `/settings`, `/writer`, `/reviewer`, `/review codex` |
+| Terminal komutu olarak gösterilenler | `/statement`, `/settle`, `/disconnect`, `/limits`, `/alternatives`, `/environment`, `/tests`, `/try-tests`, `/check`, `/setup` |
+
+| Sorun | Ne yapmalı |
+|---|---|
+| `ap` tanınmıyor | Kurulumdan sonra **yeni** bir terminal açın. VS Code'da VS Code'u kapatıp yeniden açın. |
+| Eski sürüm açılıyor | `PowerShell> ap help` neyin çalıştığını gösterir; yeni `Install.cmd`'yi yeniden çalıştırın. |
+| Sağlayıcının CLI'ı yok | `/models` → satırı → Enter → *Kurulum yardımı* (resmî komut ve sayfa) → *Yeniden denetle*. |
+| "giriş gerekiyor" | `/connect <araç>` ya da `/models` → sağlayıcı → *Giriş yap*. |
+| Model listesi boş | Sohbet neyi okuyabildiğini söyler; Qoder için kendi `/model` ekranına bakın (yukarıda). |
+| Kota doldu / plan engeli | Sağlayıcının kendi sözleri anlamıyla birlikte gösterilir; bekleyin ya da başka bir model seçin (`/models`, görevde `/select`). Hiçbir şey yeniden gönderilmez. |
+| Görev başlamıyor | Git yok ya da klasörde commit yok (sohbet hangisi olduğunu söyler); Docker Desktop çalışmıyor; `/try-tests` testleri modelsiz bir kez çalıştırır. |
+
+**Güncelleme:** yeni zipi indirip onun `Install.cmd`'sini çalıştırın; sohbetler, projeler ve girişler korunur.
+**Kaldırma:** `Uninstall.cmd` (zipten çıkan klasörde ya da `%LOCALAPPDATA%\agent-platform-local\app\0.2.0rc6`
+içinde); herhangi bir kaydı silmeden önce sorar. Ayrıntılar: [INSTALL.tr.md](INSTALL.tr.md).

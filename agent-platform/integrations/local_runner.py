@@ -35,7 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from integrations import local_run
+from integrations import local_handover, local_run
 from v1.checkpoints import ThreadBusy, thread_lock  # noqa: E402  (local_run put orchestration/ on the path)
 from integrations.local_accounts import is_dotenv
 from integrations.local_lite import (NOT_RUN_CODES, EnvironmentNotReady, command_text, not_run_reason,  # noqa: E402
@@ -341,7 +341,8 @@ class Runner:
                   "tests": dict(project["tests"]), "environment": project.get("environment"),
                   "limits": dict(project["limits"]),
                   "conversations": {name: f"{task}-{name}" for name in ROLES},
-                  "dotenv_in_commit": found, "phases": [], "model_steps": [], "events": [], "seconds": 0.0}
+                  "dotenv_in_commit": found, "phases": [], "model_steps": [], "events": [], "seconds": 0.0,
+                  "decisions": []}
         make_clone(directory, commit, run_dir / "worktree")
         self.event(record, "created", base_commit=commit)
         self.add_phase(record, "code")
@@ -370,7 +371,39 @@ class Runner:
             requests_left=lambda: self.requests_left(record), journal=self.journal(record),
             tests_note=tests_note(record["tests"]),
             on_step=(lambda step: self.tell(record, {**step, "event": "model step", "step": step["event"]}))
-            if self.on_event else None, codex_trial=chosen.codex_trial)
+            if self.on_event else None, codex_trial=chosen.codex_trial, effort=chosen.effort,
+            handover=self.handover_brief(record, role),
+            handover_due=local_handover.pending(record, role) is not None)
+
+    def handover_brief(self, record: Mapping[str, Any], role: str) -> str | None:
+        """The task's handover brief for `role` (local_handover) once the owner chose its model anew in this task
+        (`task select`); None when the role never changed hands. The change as it is now is named from the clone."""
+        if local_handover.handed(record, role) is None:
+            return None
+        try:
+            diff, _ = change_of(self.worktree(record), record["base_commit"])
+        except (OSError, ValueError):
+            diff = None
+        return local_handover.brief(record, role, diff=diff)
+
+    def handover_done(self, record: dict[str, Any], role: str, request_id: str | None) -> None:
+        """The request that carried `role`'s handover brief, once it is answered: kept in the role's change (task.json's
+        role history), so the brief goes with no later resumed request; nothing else changes."""
+        change = local_handover.pending(record, role)
+        if change is None or not request_id:
+            return
+        change["handover"] = {"request_id": request_id, "time": now()}
+        self.event(record, "handover", role=role, request_id=request_id)
+
+    def record_decision(self, record: dict[str, Any], decision: Mapping[str, Any]) -> None:
+        """The owner's decision on the pause the task waits at, in full, with what the pause was for (v1's record):
+        kept in task.json's `decisions` before the thread takes it (a later writer's or reviewer's brief names it)."""
+        pause = waiting_pause(self, record)
+        if pause is not None and pause.get("id") != decision.get("approval_id"):
+            return                                           # v1 refuses it (StaleDecision); nothing is kept
+        entry = local_handover.decision_entry(decision, pause, now())
+        record.setdefault("decisions", []).append(entry)
+        self.event(record, "decision", approval_id=entry["approval_id"], decision=entry["decision"])
 
     def journal(self, record: Mapping[str, Any]) -> Path:
         return self.run_dir(record["project"], record["task"]) / local_run.STEPS
@@ -470,6 +503,8 @@ class Runner:
     def advance(self, record: dict[str, Any], decision: dict[str, Any] | None = None) -> dict[str, Any]:
         """Move the task on from where it stopped, phase by phase, until it is completed or not completed, or it
         stops where only the user can go on (an approval, a provider that cannot answer, an interruption)."""
+        if decision is not None:
+            self.record_decision(record, decision)
         while record["status"] not in FINAL:
             phase = record["phases"][-1]
             kind = phase["name"].rstrip("0123456789")
@@ -519,16 +554,19 @@ class Runner:
             else:
                 result = local_run.start(agent, self.prompt(record, phase))
         except local_run.ProviderStop as stop:
+            self.handover_done(record, "coder", agent.client.handover_sent)
             record["status"], record["reason"] = "paused", {"kind": stop.kind, "message": stop.message}
             self.event(record, "provider stop", phase=phase["name"], kind=stop.kind, message=stop.message)
             self.keep(record, agent.client.log, started)
             return False
         except BaseException as exc:
+            self.handover_done(record, "coder", agent.client.handover_sent)
             record["status"] = "interrupted"
             record["reason"] = {"kind": type(exc).__name__, "message": str(exc)[:500]}
             self.event(record, "interrupted", phase=phase["name"], kind=type(exc).__name__)
             self.keep(record, agent.client.log, started)
             raise
+        self.handover_done(record, "coder", agent.client.handover_sent)
         phase.update({"turns": result.turns, "files_written": list(result.files_written), "result": result.status})
         self.event(record, "phase step", phase=phase["name"], status=result.status)
         if result.status == "approval_requested" and result.approval and result.approval["decision"] is None:
@@ -618,13 +656,21 @@ class Runner:
         index = record["phases"].index(phase)
         earlier = self.last(record, "review", before=index)
         coder = self.last(record, "fix", before=index) or self.last(record, "code", before=index)
-        packet = review_packet(record["statement"], diff, files, tests or {}, (coder or {}).get("report"), earlier)
+        # The owner's decisions always go to the reviewer; after a change of reviewer, its first review also gets the
+        # task's handover brief (which names them too).
+        handover = (local_handover.brief(record, "reviewer", diff=diff)
+                    if local_handover.pending(record, "reviewer") is not None else None)
+        packet = review_packet(record["statement"], diff, files, tests or {}, (coder or {}).get("report"), earlier,
+                               None if handover else local_handover.decisions_section(record), handover)
         reviewer = Role.from_record(record["roles"]["reviewer"])
-        choice = hashlib.sha256(f"{reviewer.choice.provider}:{reviewer.choice.model or ''}".encode()).hexdigest()[:6]
+        choice = hashlib.sha256(local_run.choice_key(reviewer.choice.provider, reviewer.choice.model,
+                                                     reviewer.effort).encode()).hexdigest()[:6]
         request_id = f"{record['task']}-{phase['name']}-{choice}"
         steps: list[dict[str, Any]] = []
         try:
             answer = self.review_call(record, reviewer, request_id, packet, packet, steps, "reviewer", True)
+            if handover:
+                self.handover_done(record, "reviewer", request_id)
             try:
                 verdict = parse_verdict(answer.text)
             except UnreadableVerdict as first:
@@ -662,15 +708,18 @@ class Runner:
         if self.requests_left(record) <= 0:
             raise local_run.ProviderStop("budget_requests", "the task's request limit is reached (max_requests); "
                                          "raise it with `task limits`, then continue")
+        accounts = self.accounts(reviewer.profile)
+        given = local_run.effort_argument(accounts, reviewer.effort)    # before anything is journalled or sent
         started = {"event": "started", "request_id": request_id, "role": role, "provider": reviewer.choice.provider,
-                   "model": reviewer.choice.model, "resume_chars": len(resume), "new_chars": len(new)}
+                   "model": reviewer.choice.model, "resume_chars": len(resume), "new_chars": len(new),
+                   **({"effort": reviewer.effort} if reviewer.effort else {})}
         local_run.write_step(self.journal(record), started)
         self.tell(record, {**started, "event": "model step", "step": "started"})
-        answer = self.accounts(reviewer.profile).turn(
+        answer = accounts.turn(
             record["project_path"], task=record["conversations"]["reviewer"], role=role, resume_prompt=resume,
             new_prompt=new, provider=reviewer.choice.provider, model=reviewer.choice.model,
             alternatives=[(alt.provider, alt.model) for alt in reviewer.alternatives], request_id=request_id,
-            new_session=new_session, **({"codex_trial": True} if reviewer.codex_trial else {}))
+            new_session=new_session, **({"codex_trial": True} if reviewer.codex_trial else {}), **given)
         step = {"request_id": request_id, "role": role, "status": answer.status, "provider": answer.provider,
                 "model": answer.model, "mode": answer.mode, "switch": answer.switch,
                 "resume_chars": len(resume), "new_chars": len(new)}
@@ -784,8 +833,10 @@ class Runner:
         before = record["roles"][role]
         record["roles"][role] = chosen.as_record()
         record["role_history"].append({"time": now(), "role": role, "before": before, "after": chosen.as_record(),
-                                       "why": why})
-        self.event(record, "selected", role=role, provider=chosen.choice.provider, model=chosen.choice.model)
+                                       "why": why, "stopped": {"status": record.get("status"),
+                                                               "reason": record.get("reason")}})
+        self.event(record, "selected", role=role, provider=chosen.choice.provider, model=chosen.choice.model,
+                   **({"effort": chosen.effort} if chosen.effort else {}))
         self.save(record)
         return record
 

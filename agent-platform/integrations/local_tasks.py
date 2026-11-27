@@ -53,9 +53,9 @@ if __package__ in (None, ""):          # run as a script (integrations\local_tas
 from integrations.lai_package import (PACKAGE_VARIABLE, PROJECTS, TASKS, NotEnabled,  # noqa: E402
                                       contract_problems, load_api, package_version)
 from integrations.local_accounts import printable  # noqa: E402
-from integrations.local_projects import (LIMITS, ROLES, TESTS, Choice, ProjectError, Projects, Role,  # noqa: E402
-                                         data_home, git_head, limits_problems, role_of, role_problems,
-                                         tests_problems)
+from integrations.local_projects import (DEFAULT_EFFORT, LIMITS, ROLES, TESTS, Choice, ProjectError,  # noqa: E402
+                                         Projects, Role, data_home, effort_problem, git_head, limits_problems,
+                                         role_of, role_problems, tests_problems)
 
 OK, FAILED, USAGE, REFUSED, NOT_ENABLED = 0, 1, 2, 3, 4
 CODEX_TRIAL_HELP = ("Codex's model-only trial (local-ai-accounts 0.4.4), for this role only, never by default: refused "
@@ -63,6 +63,9 @@ CODEX_TRIAL_HELP = ("Codex's model-only trial (local-ai-accounts 0.4.4), for thi
                     "changes); no alternatives; a task starts only while codex's Windows sandbox reads ready; a turn "
                     "is used only with one model request and no tool call, else refused with its usage kept and not "
                     "retried (found after it happened, not prevented)")
+EFFORT_HELP = ("an effort level the role's model lists (local-ai-accounts 0.4.6: the package's own levels for it), or "
+               f"{DEFAULT_EFFORT} for the tool's own; omitted, the current one is kept while the profile, provider "
+               "and model stay the same. A level the model does not list is refused, never replaced by another")
 WAITING, PAUSED = 5, 6                  # a task that waits for the owner's approval; one stopped by its provider
 NOT_COMPLETED = 7                       # a task that ended without passing its required checks
 LOCAL_SCOPE_NOTE = ("only this task's calls through local-ai-accounts; the same accounts' use in the tools' own apps, "
@@ -74,7 +77,8 @@ TOKEN_FIELDS = (("input_tokens", "input"), ("cached_input_tokens", "cache read")
 # to integrations/. A checkout of the repository has none (its environment comes from requirements.txt), so nothing is
 # checked there. In a release no command runs while a pinned package is missing or at another version: on 2026-11-14
 # pip stopped at one package, the guide's next lines ran anyway, `project init` passed and `task run` ended in a
-# traceback. INSTALL_COMMAND is the guide's own (integrations/release/INSTALL.md), run from agent-platform/.
+# traceback. INSTALL_COMMAND installs by hand, from agent-platform/ with a .venv there; the guides install with the
+# release's Install.cmd (install/install.ps1: the same one pip command, then this check, then `ap setup`).
 RUNTIME = Path(__file__).resolve().parents[1] / "requirements-local.txt"
 INSTALL_COMMAND = (r".venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements-local.txt "
                    r"(Get-Item ..\packages\local_ai_accounts-*.whl).FullName")
@@ -124,7 +128,9 @@ def call_lines(call: Mapping[str, Any]) -> list[str]:
     """One model call as its tool reported it: nothing summed, nothing estimated, unknown left unknown."""
     usage = call.get("usage")
     head = (f"  {call.get('time')}  {call.get('role') or 'question'} ({call.get('purpose')}): {call.get('provider')} "
-            f"{call.get('model') or '(its default model)'}, account {printable(call.get('account') or 'unknown')} -> "
+            f"{call.get('model') or '(its default model)'}"
+            + (f", effort {printable(call['effort'])} given" if call.get("effort") else "")
+            + f", account {printable(call.get('account') or 'unknown')} -> "
             f"{call.get('status')}; {call.get('mode') or '-'}"
             + (f", switch of {call['switch']}" if call.get("switch") else "")
             + (f"; sent {call['sent_chars']:,} characters" if isinstance(call.get("sent_chars"), int) else ""))
@@ -137,7 +143,10 @@ def call_lines(call: Mapping[str, Any]) -> list[str]:
                   f"model requests {number(usage.model_requests)}, tool calls {number(usage.tool_calls)}; cost figure "
                   + (f"${usage.cost_reported:.6f} (the tool's own, not a bill)" if usage.cost_reported is not None
                      else "none reported"),
-            f"    the model that answered: {printable(call.get('reported_model')) or 'not named by the tool'}"]
+            f"    the model that answered: {printable(call.get('reported_model')) or 'not named by the tool'}"
+            + (f"; the tool's own record names effort {printable(call['effort_reported'])}"
+               if call.get("effort_reported") else
+               "; the effort given is not reported back by the tool" if call.get("effort") else "")]
 
 
 def merge(sums: list[Mapping[str, Any]]) -> dict[str, Any]:
@@ -200,12 +209,55 @@ class Flow:
             raise ProjectError(f"not a folder: {directory}")
         return directory, self.api.project_key(directory)
 
-    def role(self, name: str, spec: str, profile: str, alternatives: Sequence[str], codex_trial: bool = False) -> Role:
-        role = Role(profile, Choice.parse(spec), tuple(Choice.parse(a) for a in alternatives), codex_trial=codex_trial)
+    def role(self, name: str, spec: str, profile: str, alternatives: Sequence[str], codex_trial: bool = False,
+             effort: str | None = None) -> Role:
+        role = Role(profile, Choice.parse(spec), tuple(Choice.parse(a) for a in alternatives), codex_trial=codex_trial,
+                    effort=effort)
         problems = role_problems(role, self.accounts(profile).providers(), self.api.CONTRACT)
+        if not problems and role.effort is not None:
+            why = effort_problem(self.levels(profile, role.choice), role.effort)
+            if why:
+                problems.append(f"effort: {why}")
         if problems:
             raise ProjectError(f"the {name}: " + "; ".join(problems))
         return role
+
+    def levels(self, profile: str, choice: Choice) -> Mapping[str, Any] | None:
+        """The package's own word on a model's effort levels (LocalAccounts.efforts, 0.4.6; nothing is started), or
+        None when it gives none."""
+        reader = getattr(self.accounts(profile), "efforts", None)
+        if not callable(reader):
+            return None
+        try:
+            found = reader(choice.provider, choice.model)
+        except (ValueError, OSError):
+            return None
+        return found if isinstance(found, Mapping) else None
+
+    @staticmethod
+    def effort_of(given: str | None, current: Role, spec: str, profile: str) -> tuple[str | None, str | None]:
+        """The effort a new choice gets: --effort as given ("default": none), else the current one while the profile,
+        provider and model stay the same; and what to say when an earlier effort is not carried to another model."""
+        if given is not None:
+            return (None if given == DEFAULT_EFFORT else given), None
+        if current.effort and (profile, Choice.parse(spec)) == (current.profile, current.choice):
+            return current.effort, None
+        if current.effort:
+            return None, (f"  effort: the tool's own default; the earlier effort {current.effort} was chosen for "
+                          f"{current.choice.text()} (profile {current.profile}): --effort sets one for this model")
+        return None, None
+
+    def effort_notes(self, role: Role) -> list[str]:
+        """The role's alternatives that do not list its effort: the package passes them over (never with another
+        level), said here so that it is no surprise."""
+        if role.effort is None:
+            return []
+        notes = []
+        for alternative in role.alternatives:
+            why = effort_problem(self.levels(role.profile, alternative), role.effort)
+            if why:
+                notes.append(f"  alternative {alternative.text()}: {why}; the package passes it over for this role")
+        return notes
 
     def trial_gate(self, roles: Mapping[str, Any]) -> str | None:
         """A role on Codex's model-only trial starts or moves a task on only while the package states the trial
@@ -306,10 +358,13 @@ class Flow:
         alternatives = [] if a.clear_alts or (a.codex_trial and a.alt is None) else (
             a.alt if a.alt is not None else [f"{alt.provider}:{alt.model}" if alt.model else alt.provider
                                              for alt in current.alternatives])
-        role = self.role(a.role, a.use, a.profile or current.profile, alternatives, codex_trial=a.codex_trial)
+        effort, dropped = self.effort_of(a.effort, current, a.use, a.profile or current.profile)
+        role = self.role(a.role, a.use, a.profile or current.profile, alternatives, codex_trial=a.codex_trial,
+                         effort=effort)
         self.projects.change(key, directory, f"roles.{a.role}", role.as_record(), a.why)
         self.say(f"{a.role}: {role.text()}, profile {role.profile}; the earlier choice is kept in the "
-                 f"project's history. A running task keeps its own until `task select` changes it.")
+                 f"project's history. A running task keeps its own until `task select` changes it.",
+                 *([dropped] if dropped else []), *self.effort_notes(role))
         return OK
 
     def project_set_tests(self) -> int:
@@ -476,11 +531,16 @@ class Flow:
         alternatives = [] if a.clear_alts or (a.codex_trial and a.alt is None) else (
             a.alt if a.alt is not None else [f"{alt.provider}:{alt.model}" if alt.model else alt.provider
                                              for alt in current.alternatives])
-        chosen = self.role(a.role, a.use, a.profile or current.profile, alternatives, codex_trial=a.codex_trial)
+        effort, dropped = self.effort_of(a.effort, current, a.use, a.profile or current.profile)
+        chosen = self.role(a.role, a.use, a.profile or current.profile, alternatives, codex_trial=a.codex_trial,
+                           effort=effort)
         runner.select(record, a.role, chosen, a.why)
         self.say(f"task {record['task']}: the {a.role} is now {chosen.text()} (profile {chosen.profile}) from "
                  f"its next call; the earlier choice is kept in the task's history. A provider that takes the "
-                 f"conversation over gets all of it; nothing approved before is carried to a different operation.")
+                 f"conversation over gets all of it, and its first request carries this task's handover, made from "
+                 f"its record (the goal, the owner's decisions, the work, the tests, open findings, why it stopped, "
+                 f"the next step; no extra model call); nothing approved before is carried to a different operation.",
+                 *([dropped] if dropped else []), *self.effort_notes(chosen))
         return self.show_task(runner, record)
 
     def task_status(self) -> int:
@@ -507,7 +567,10 @@ class Flow:
         self.say(f"  statement: {printable(record['statement'].splitlines()[0][:160])}")
         for name in ROLES:
             role = Role.from_record(record["roles"][name])
-            self.say(f"  {name}: {role.choice.text()}, profile {role.profile}")
+            self.say(f"  {name}: {role.choice.text()}" + (f", effort {role.effort}" if role.effort else "") +
+                     f", profile {role.profile}")
+        from integrations.local_handover import status_line
+        self.say(*filter(None, (status_line(record, name) for name in ROLES)))
         for phase in record["phases"]:
             self.say(*phase_lines(phase))
         if record["status"] == "waiting":
@@ -702,8 +765,9 @@ def _listed(problems: Sequence[str]) -> str:
 def not_ready(problems: Sequence[str]) -> str:
     """A command's refusal while the install is incomplete: what is missing, and the command that installs it."""
     return (f"not ready, so nothing was done: this Python ({sys.executable}) lacks what the task flow needs: "
-            f"{_listed(problems)}.\nInstall it from the agent-platform folder (INSTALL.md, \"Install\"), then run "
-            f"`integrations\\local_tasks.py check` until it says ready:\n  {INSTALL_COMMAND}")
+            f"{_listed(problems)}.\nRun the release's Install.cmd again (README, \"How do I install it?\"); or, by "
+            f"hand from the agent-platform folder, install it, then run `integrations\\local_tasks.py check` until it "
+            f"says ready:\n  {INSTALL_COMMAND}")
 
 
 def check(args: argparse.Namespace, env: Mapping[str, str], api: ModuleType | None, out: TextIO) -> int:
@@ -749,7 +813,8 @@ def check(args: argparse.Namespace, env: Mapping[str, str], api: ModuleType | No
     if ready:
         say("ready: nothing was called (no model, account or Docker) and nothing was written")
         return OK
-    say("not ready: install from the agent-platform folder (INSTALL.md, \"Install\"), then run this check again:")
+    say("not ready: run the release's Install.cmd again; or, by hand from the agent-platform folder, install it, then "
+        "run this check again:")
     say(f"  {INSTALL_COMMAND}")
     return NOT_ENABLED
 
@@ -802,6 +867,7 @@ def parser() -> argparse.ArgumentParser:
     role.add_argument("--alt", action="append", help="an allowed alternative (replaces the current ones; repeat)")
     role.add_argument("--clear-alts", action="store_true", help="no alternatives")
     role.add_argument("--codex-trial", action="store_true", help=CODEX_TRIAL_HELP)
+    role.add_argument("--effort", help=EFFORT_HELP)
     role.add_argument("--why", help="a note kept with the change")
     tests = commands.add_parser("set-tests", help="how the project's tests run in the sandbox")
     tests.add_argument("--dir", required=True)
@@ -856,6 +922,7 @@ def parser() -> argparse.ArgumentParser:
     select.add_argument("--alt", action="append", help="an allowed alternative (replaces the current ones; repeat)")
     select.add_argument("--clear-alts", action="store_true")
     select.add_argument("--codex-trial", action="store_true", help=CODEX_TRIAL_HELP)
+    select.add_argument("--effort", help=EFFORT_HELP)
     select.add_argument("--why")
     listing = steps.add_parser("list", help="the project's tasks")
     listing.add_argument("--dir", required=True)

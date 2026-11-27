@@ -46,7 +46,7 @@ if __package__ in (None, ""):          # run as a script (integrations\local_acc
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from integrations.lai_package import (DOOR, EXPECTED_CONTRACT, PACKAGE_VARIABLE, NotEnabled,  # noqa: E402,F401
-                                      contract_problems, load_api)
+                                      contract_problems, load_api, takes_effort)
 
 CODEX_FLAG = "--allow-codex-commands"
 DOTENV_FLAG = "--allow-dotenv-folder"
@@ -133,6 +133,15 @@ def reported_lines(answer: Any, title: str) -> list[str]:
     lines.append(f"  quota: {describe_quota(answer.quota)}")
     lines.append(f"  the model that answered: {printable(answer.reported_model) or 'not named by the tool'}")
     return lines
+
+
+def effort_line(answer: Any, title: str) -> str:
+    """The effort of the call that answered (local-ai-accounts 0.4.6): the level given to the tool, and the one its own
+    record names when it names one; neither is the provider's check of what the model did."""
+    named = getattr(answer, "effort_reported", None)
+    return (f"  effort: {printable(answer.effort)} given to {title} as its own setting; " +
+            (f"its own record names {printable(named)}" if named else "it does not report the level back") +
+            " (not the provider's check of what the model did)")
 
 
 def totals_lines(totals: Mapping[str, Any]) -> list[str]:
@@ -236,8 +245,11 @@ class Terminal:
         self.say(f"{self.title(args.provider)} models, from {printable(source.get('source'))}, read "
                  f"{printable(source.get('read_at'))}:")
         for row in rows:
+            levels = row.get("efforts")
+            efforts = ("" if "efforts" not in row else "; effort levels not known here" if not isinstance(levels, list)
+                       else "; no effort level" if not levels else f"; effort {', '.join(map(printable, levels))}")
             self.say(f"  {printable(row.get('id'))}: billing {printable(row.get('billing'))}; availability "
-                     f"{printable(row.get('availability'))}")
+                     f"{printable(row.get('availability'))}{efforts}")
         self.say("billing paid or unknown: every question to it is refused by local-ai-accounts' gate")
         return OK
 
@@ -291,8 +303,13 @@ class Terminal:
             return self.refuse(f"{self.title(provider)} {how}, and a command could run the project's code; pass "
                                f"{CODEX_FLAG} to accept that for this question, or ask "
                                f"{' or '.join(self.title(name) for name in allowed)}")
+        if args.only_provider:
+            allowed = (provider,)
         if args.context and is_dotenv(Path(args.context).name):
             return self.refuse(f"--context names a dotenv file ({Path(args.context).name}); it is never sent")
+        if args.effort is not None and not takes_effort(self.api):
+            return self.refuse("this local-ai-accounts takes no effort level (an older version; 0.4.6 takes one), so "
+                               "--effort cannot be given: ask without it")
         found = dotenv_files(folder)
         if found and not args.allow_dotenv_folder:
             return self.refuse(f"{folder} holds dotenv files ({', '.join(found)}{', ...' if len(found) >= 10 else ''}),"
@@ -301,7 +318,8 @@ class Terminal:
         try:
             answer = self.accounts.ask(folder, question, task=args.task, provider=args.provider, model=args.model,
                                        context_file=args.context, request_id=args.request_id, timeout=args.timeout,
-                                       keep_choice=args.keep, allowed_providers=allowed)
+                                       keep_choice=args.keep, allowed_providers=allowed,
+                                       **({"effort": args.effort} if args.effort is not None else {}))
         except ValueError as exc:
             print(f"error: {printable(exc)}", file=self.err)
             return USAGE
@@ -328,6 +346,8 @@ class Terminal:
                          f"local_ai_accounts --profile {args.profile} ops --resolve <op> --as answered|not-answered")
         if answer.status == "answered":
             self.say(*reported_lines(answer, self.title(answer.provider)))
+            if getattr(answer, "effort", None):
+                self.say(effort_line(answer, self.title(answer.provider)))
             if answer.provider:
                 self.say(f"{self.title(answer.provider)} ran on this computer under its own read-only rules: not "
                          f"agent-platform's Docker sandbox, not its approval gate")
@@ -358,7 +378,10 @@ def parser() -> argparse.ArgumentParser:
     ask.add_argument("--dir", required=True, help="the project folder")
     ask.add_argument("--task", default="main", help="one conversation per folder and task (default: main)")
     ask.add_argument("--provider", help="for this question: a tool offered here (see providers)")
+    ask.add_argument("--only-provider", action="store_true", help="restrict fallbacks to the selected provider")
     ask.add_argument("--model", help="for this question")
+    ask.add_argument("--effort", help="an effort level the model lists (models: its levels), for this question; "
+                                      "refused with nothing sent when it does not list it (local-ai-accounts 0.4.6)")
     ask.add_argument("--keep", action="store_true", help="make --provider/--model the conversation's selection")
     ask.add_argument("--context", help="a context file sent with the question (never a dotenv file)")
     ask.add_argument("--request-id", help="the same id asked again returns the stored answer, with no model call")

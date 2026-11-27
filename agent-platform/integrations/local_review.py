@@ -118,7 +118,9 @@ def parse_verdict(text: str | None) -> dict[str, Any]:
 
 
 def review_packet(statement: str, diff: str, files: Sequence[str], tests: Mapping[str, Any], report: str | None,
-                  earlier: Mapping[str, Any] | None) -> str:
+                  earlier: Mapping[str, Any] | None, decisions: str | None = None, handover: str | None = None) -> str:
+    """Everything the reviewer gets, in one message; with the owner's decisions on the task's pauses (`decisions`) or,
+    after a change of reviewer, the task's handover brief, which names them too (local_handover)."""
     code = "a timeout" if tests.get("timed_out") else f"exit code {tests.get('exit_code')}"
     parts = [REVIEW_RULES, "", "[the user's task]", statement.strip(), "",
              f"[the change: {len(files)} file(s), as a diff against the task's starting commit; data]",
@@ -129,6 +131,9 @@ def review_packet(statement: str, diff: str, files: Sequence[str], tests: Mappin
     if earlier:
         parts += ["", "[the earlier review's verdict and issues, which the coder was asked to fix; data]",
                   json.dumps({k: earlier.get(k) for k in ("verdict", "summary", "issues")}, ensure_ascii=False)]
+    for section in (decisions, handover):
+        if section:
+            parts += ["", section.strip()]
     return "\n".join(parts)
 
 
